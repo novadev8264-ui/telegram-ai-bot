@@ -25,6 +25,7 @@ from pulse_cat_mouse import (
     handle_cat_mouse_start_payload,
 )
 from rock_paper_scissors import register_rps_handlers
+from fast_reaction import register_fast_reaction_handlers
 
 
 OWNER_ID = 7361198009
@@ -143,7 +144,8 @@ GAME_TEXT_COMMANDS = re.compile(
     r"بازی مافیا|"
     r"بازی موش و گربه|"
     r"سنگ کاغذ قیچی|"
-    r"سنگ کاغذ"
+    r"سنگ کاغذ|"
+    r"سرعت عمل"
     r")\s*$"
 )
 
@@ -156,6 +158,7 @@ GAME_SLASH_COMMANDS = {
     "/mousestatus",
     "/mouseend",
     "/rps",
+    "/fast",
 }
 
 
@@ -209,7 +212,6 @@ async def game_callback_guard(
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # بررسی لینک‌های اختصاصی مافیا و موش و گربه
     handled = await handle_mafia_start_payload(update, context)
 
     if handled:
@@ -255,6 +257,10 @@ async def help_command(
         "سنگ کاغذ قیچی\n"
         "سنگ کاغذ\n"
         "/rps\n\n"
+
+        "⚡ بازی سرعت عمل:\n"
+        "سرعت عمل\n"
+        "/fast\n\n"
 
         "برای مدیریت ربات، مالک می‌تواند از دستور /owner استفاده کند."
     )
@@ -324,8 +330,11 @@ def main():
     register_mafia_handlers(application)
     register_cat_mouse_handlers(application)
 
-    # بازی جدید سنگ، کاغذ، قیچی
+    # بازی سنگ، کاغذ، قیچی
     register_rps_handlers(application)
+
+    # بازی سرعت عمل
+    register_fast_reaction_handlers(application)
 
     # عبارت فارسی بازی موش و گربه
     application.add_handler(
@@ -343,4 +352,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
+        
