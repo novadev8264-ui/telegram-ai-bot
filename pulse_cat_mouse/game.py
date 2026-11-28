@@ -40,10 +40,8 @@ async def _expire_empty_lobby(application, game_id):
     try:
         await asyncio.sleep(LOBBY_TIMEOUT_SECONDS)
         game = ACTIVE_CAT_MOUSE.get(game_id)
-        # سازنده به‌تنهایی بازیکن محسوب نمی‌شود؛ باید حداقل یک نفر دیگر وارد شده باشد.
+        # هر لابی‌ای که بعد از دو دقیقه هنوز شروع نشده باشد منقضی می‌شود.
         if not game or game.get("status") != "registering":
-            return
-        if len(game.get("players", {})) > 1:
             return
 
         game["status"] = "expired"
@@ -147,11 +145,6 @@ async def mousegame_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if chat.type not in ("group", "supergroup"):
         await message.reply_text("این بازی را داخل گروه تلگرام ایجاد کن.")
         return
-
-    for active in ACTIVE_CAT_MOUSE.values():
-        if active["chat_id"] == chat.id and active["status"] in ACTIVE_STATUSES:
-            await message.reply_text("در این گروه یک بازی موش و گربه فعال وجود دارد.")
-            return
 
     game_id = secrets.token_hex(4)
     game = {
@@ -299,7 +292,6 @@ async def cat_mouse_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await query.answer("ظرفیت بازی تکمیل است.", show_alert=True)
             return
         game["players"][user.id] = make_player(user)
-        _cancel_lobby_timer(game)  # با ورود اولین بازیکن دیگر، لابی دیگر منقضی نمی‌شود.
         await query.answer("به بازی پیوستی! 🐭")
         await _edit_registration(context, game)
         await _ensure_private_access(context, game, user.id, send_notice=True)
@@ -416,15 +408,16 @@ async def mouseend_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     game = next(
-        (g for g in ACTIVE_CAT_MOUSE.values()
-         if g["chat_id"] == chat.id and g["status"] in ACTIVE_STATUSES),
+        (g for g in reversed(list(ACTIVE_CAT_MOUSE.values()))
+         if g["chat_id"] == chat.id
+         and g["owner_id"] == user.id
+         and g["status"] in ACTIVE_STATUSES),
         None,
     )
     if not game:
-        await message.reply_text("در این گروه بازی فعالی وجود ندارد.")
-        return
-    if user.id != game["owner_id"]:
-        await message.reply_text("فقط برگزارکننده بازی می‌تواند آن را پایان دهد.")
+        await message.reply_text(
+            "شما برگزارکننده هیچ بازی فعالی در این گروه نیستید."
+        )
         return
 
     _cancel_lobby_timer(game)
@@ -462,7 +455,7 @@ async def mousestatus_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 
 def _find_chat_game(chat_id):
-    for game in ACTIVE_CAT_MOUSE.values():
+    for game in reversed(list(ACTIVE_CAT_MOUSE.values())):
         if game["chat_id"] == chat_id and game["status"] in ACTIVE_STATUSES:
             return game
     return None
@@ -475,4 +468,4 @@ def register_cat_mouse_handlers(application: Application):
     application.add_handler(CommandHandler("mouseend", mouseend_command))
     application.add_handler(CallbackQueryHandler(cat_mouse_callback, pattern=r"^cm:"))
     logger.info("Cat & Mouse handlers registered.")
-    
+        
