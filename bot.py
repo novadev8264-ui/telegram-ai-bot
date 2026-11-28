@@ -1,3 +1,4 @@
+
 import os
 import re
 import logging
@@ -19,7 +20,11 @@ from telegram.ext import (
 from games.guess_number import register_guess_number_handlers
 from games.tic_tac_toe import register_tictactoe_handlers
 from games.mafia import register_mafia_handlers, handle_mafia_start_payload
-from pulse_cat_mouse import register_cat_mouse_handlers, handle_cat_mouse_start_payload
+from pulse_cat_mouse import (
+    register_cat_mouse_handlers,
+    handle_cat_mouse_start_payload,
+)
+from rock_paper_scissors import register_rps_handlers
 
 
 OWNER_ID = 7361198009
@@ -52,10 +57,17 @@ def start_health_server():
 def owner_panel_keyboard(enabled):
     if enabled:
         status = "🟢 بازیگردان روشن است"
-        toggle_button = InlineKeyboardButton("🔴 خاموش کردن بازیگردان", callback_data="pulse_games_off")
+        toggle_button = InlineKeyboardButton(
+            "🔴 خاموش کردن بازیگردان",
+            callback_data="pulse_games_off",
+        )
     else:
         status = "🔴 بازیگردان خاموش است"
-        toggle_button = InlineKeyboardButton("🟢 روشن کردن بازیگردان", callback_data="pulse_games_on")
+        toggle_button = InlineKeyboardButton(
+            "🟢 روشن کردن بازیگردان",
+            callback_data="pulse_games_on",
+        )
+
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(status, callback_data="pulse_games_status")],
         [toggle_button],
@@ -64,10 +76,15 @@ def owner_panel_keyboard(enabled):
 
 async def owner_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
+
     if not user or user.id != OWNER_ID:
-        await update.effective_message.reply_text("این دستور مخصوص مالک ربات است.")
+        await update.effective_message.reply_text(
+            "این دستور مخصوص مالک ربات است."
+        )
         return
+
     enabled = context.application.bot_data.get("games_enabled", True)
+
     await update.effective_message.reply_text(
         "🎮 <b>پنل مدیریت PULSE</b>\n\n"
         "از این قسمت می‌توانی فعالیت بازی‌ها را کنترل کنی.\n\n"
@@ -80,23 +97,34 @@ async def owner_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def toggle_games(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user = query.from_user
+
     if user.id != OWNER_ID:
-        await query.answer("این دسترسی مخصوص مالک ربات است.", show_alert=True)
+        await query.answer(
+            "این دسترسی مخصوص مالک ربات است.",
+            show_alert=True,
+        )
         return
 
     if query.data == "pulse_games_on":
         context.application.bot_data["games_enabled"] = True
         message = "بازیگردان روشن شد. 🎮"
+
     elif query.data == "pulse_games_off":
         context.application.bot_data["games_enabled"] = False
         message = "بازیگردان خاموش شد. ⛔"
+
     else:
         enabled = context.application.bot_data.get("games_enabled", True)
-        await query.answer("وضعیت: " + ("روشن 🟢" if enabled else "خاموش 🔴"), show_alert=True)
+        await query.answer(
+            "وضعیت: " + ("روشن 🟢" if enabled else "خاموش 🔴"),
+            show_alert=True,
+        )
         return
 
     enabled = context.application.bot_data["games_enabled"]
+
     await query.answer(message)
+
     await query.edit_message_text(
         "🎮 <b>پنل مدیریت PULSE</b>\n\n"
         "از این قسمت می‌توانی فعالیت بازی‌ها را کنترل کنی.\n\n"
@@ -104,26 +132,48 @@ async def toggle_games(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=owner_panel_keyboard(enabled),
         parse_mode="HTML",
     )
+
     logger.info("Games enabled changed: %s", enabled)
 
 
 GAME_TEXT_COMMANDS = re.compile(
-    r"^\s*(بازی حدس عدد|بازی دوز|بازی مافیا|بازی موش و گربه)\s*$"
+    r"^\s*("
+    r"بازی حدس عدد|"
+    r"بازی دوز|"
+    r"بازی مافیا|"
+    r"بازی موش و گربه|"
+    r"سنگ کاغذ قیچی|"
+    r"سنگ کاغذ"
+    r")\s*$"
 )
+
 GAME_SLASH_COMMANDS = {
-    "/guessnumber", "/tictactoe", "/mafia",
-    "/mousegame", "/mousemap", "/mousestatus", "/mouseend",
+    "/guessnumber",
+    "/tictactoe",
+    "/mafia",
+    "/mousegame",
+    "/mousemap",
+    "/mousestatus",
+    "/mouseend",
+    "/rps",
 }
 
 
-async def game_message_guard(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def game_message_guard(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     if context.application.bot_data.get("games_enabled", True):
         return
+
     message = update.effective_message
+
     if not message:
         return
+
     text = (message.text or "").strip()
     command = text.split("@")[0].split()[0] if text else ""
+
     if GAME_TEXT_COMMANDS.fullmatch(text) or command in GAME_SLASH_COMMANDS:
         await message.reply_text(
             "⛔ بازیگردان PULSE در حال حاضر خاموش است.\n"
@@ -132,60 +182,107 @@ async def game_message_guard(update: Update, context: ContextTypes.DEFAULT_TYPE)
         raise ApplicationHandlerStop
 
 
-async def game_callback_guard(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def game_callback_guard(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     if context.application.bot_data.get("games_enabled", True):
         return
+
     query = update.callback_query
+
     if not query:
         return
-    if query.data in ("pulse_games_on", "pulse_games_off", "pulse_games_status"):
+
+    if query.data in (
+        "pulse_games_on",
+        "pulse_games_off",
+        "pulse_games_status",
+    ):
         return
-    await query.answer("⛔ بازیگردان PULSE خاموش است.", show_alert=True)
+
+    await query.answer(
+        "⛔ بازیگردان PULSE خاموش است.",
+        show_alert=True,
+    )
     raise ApplicationHandlerStop
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # لینک‌های اختصاصی دعوت مافیا و موش‌وگربه پیش از پیام شروع عادی بررسی می‌شوند.
+    # بررسی لینک‌های اختصاصی مافیا و موش و گربه
     handled = await handle_mafia_start_payload(update, context)
+
     if handled:
         return
+
     handled = await handle_cat_mouse_start_payload(update, context)
+
     if handled:
         return
+
     await update.effective_message.reply_text(
         "سلام! به ربات بازی‌های PULSE خوش آمدی. 🎮\n\n"
         "برای دیدن راهنما، دستور /help را بفرست."
     )
 
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def help_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
     text = (
         "🎮 <b>راهنمای بازی‌های PULSE</b>\n\n"
+
         "🎯 بازی حدس عدد:\n"
         "بازی حدس عدد\n"
         "/guessnumber\n\n"
+
         "⭕ بازی دوز:\n"
         "بازی دوز\n"
         "/tictactoe\n\n"
+
         "🌙 بازی مافیا:\n"
         "بازی مافیا\n"
         "/mafia\n\n"
+
         "🐭 بازی موش و گربه:\n"
-        "بازی موش و گربه یا /mousegame برای ساخت بازی\n"
-        "/mousemap برای نمایش وضعیت نقشه\n"
-        "/mousestatus برای نمایش بازیکنان و وضعیت\n"
-        "/mouseend برای پایان بازی (فقط برگزارکننده)\n\n"
+        "بازی موش و گربه یا /mousegame\n"
+        "/mousemap برای نمایش نقشه\n"
+        "/mousestatus برای وضعیت بازیکنان\n"
+        "/mouseend برای پایان بازی\n\n"
+
+        "🪨📄✂️ بازی سنگ، کاغذ، قیچی:\n"
+        "سنگ کاغذ قیچی\n"
+        "سنگ کاغذ\n"
+        "/rps\n\n"
+
         "برای مدیریت ربات، مالک می‌تواند از دستور /owner استفاده کند."
     )
-    await update.effective_message.reply_text(text, parse_mode="HTML")
+
+    await update.effective_message.reply_text(
+        text,
+        parse_mode="HTML",
+    )
+
+
+async def cat_mouse_text_entry(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    from pulse_cat_mouse.game import mousegame_command
+    await mousegame_command(update, context)
 
 
 def main():
     if not TOKEN:
         raise RuntimeError("BOT_TOKEN تنظیم نشده است.")
 
-    health_thread = threading.Thread(target=start_health_server, daemon=True)
+    health_thread = threading.Thread(
+        target=start_health_server,
+        daemon=True,
+    )
     health_thread.start()
+
     logger.info("PULSE Games bot is starting...")
 
     application = (
@@ -194,21 +291,26 @@ def main():
         .concurrent_updates(4)
         .build()
     )
+
     application.bot_data["games_enabled"] = True
 
+    # دستورات اصلی
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("owner", owner_command))
 
+    # محافظ خاموش بودن بازی‌ها
     application.add_handler(
         MessageHandler(filters.TEXT, game_message_guard),
         group=-1,
     )
+
     application.add_handler(
         CallbackQueryHandler(game_callback_guard),
         group=-1,
     )
 
+    # پنل مدیریت
     application.add_handler(
         CallbackQueryHandler(
             toggle_games,
@@ -216,27 +318,27 @@ def main():
         )
     )
 
+    # بازی‌های قبلی؛ بدون تغییر
     register_guess_number_handlers(application)
     register_tictactoe_handlers(application)
     register_mafia_handlers(application)
     register_cat_mouse_handlers(application)
 
-    # عبارت فارسیِ بازی موش و گربه نیز در گروه همان بازی را می‌سازد.
+    # بازی جدید سنگ، کاغذ، قیچی
+    register_rps_handlers(application)
+
+    # عبارت فارسی بازی موش و گربه
     application.add_handler(
         MessageHandler(
             filters.Regex(r"^\s*بازی موش و گربه\s*$"),
-            _cat_mouse_text_entry,
+            cat_mouse_text_entry,
         )
     )
 
     logger.info("All PULSE games registered.")
     logger.info("PULSE Games bot is ready.")
+
     application.run_polling(drop_pending_updates=False)
-
-
-async def _cat_mouse_text_entry(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    from pulse_cat_mouse.game import mousegame_command
-    await mousegame_command(update, context)
 
 
 if __name__ == "__main__":
