@@ -1,4 +1,3 @@
-
 import os
 import re
 import logging
@@ -26,6 +25,9 @@ from pulse_cat_mouse import (
 )
 from rock_paper_scissors import register_rps_handlers
 from fast_reaction import register_fast_reaction_handlers
+
+# بازی حقیقت یا جرئت
+from pulse_truth_dare import register_handlers
 
 
 OWNER_ID = 7361198009
@@ -159,6 +161,7 @@ GAME_SLASH_COMMANDS = {
     "/mouseend",
     "/rps",
     "/fast",
+    "/truthdare",
 }
 
 
@@ -262,6 +265,11 @@ async def help_command(
         "سرعت عمل\n"
         "/fast\n\n"
 
+        "🎲 بازی حقیقت یا جرئت:\n"
+        "/truthdare mixed 10\n"
+        "حالت‌ها: ordinary، positive، negative، mixed\n"
+        "تعداد سؤال‌ها: 5، 10، 15، 20\n\n"
+
         "برای مدیریت ربات، مالک می‌تواند از دستور /owner استفاده کند."
     )
 
@@ -336,6 +344,9 @@ def main():
     # بازی سرعت عمل
     register_fast_reaction_handlers(application)
 
+    # بازی حقیقت یا جرئت
+    register_handlers(application)
+
     # عبارت فارسی بازی موش و گربه
     application.add_handler(
         MessageHandler(
@@ -352,4 +363,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-        
