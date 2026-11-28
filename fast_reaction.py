@@ -1,8 +1,10 @@
 
 import asyncio
-import random
+import html
 import logging
+import random
 import time
+import uuid
 
 from telegram import (
     Update,
@@ -20,18 +22,29 @@ from telegram.ext import (
 
 logger = logging.getLogger("PULSE.FAST")
 
-# بازی‌های فعال بر اساس شناسه گروه
 ACTIVE_GAMES = {}
 
-# زمان آماده‌سازی بازی
 MIN_WAIT = 3
 MAX_WAIT = 7
-
-# مدت اعتبار هر مسابقه
 GAME_TIMEOUT = 30
 
 
-def game_keyboard(game_id):
+def make_game_id():
+    return uuid.uuid4().hex[:12]
+
+
+def waiting_keyboard(game_id):
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "❌ لغو بازی",
+                callback_data=f"fast_cancel:{game_id}",
+            )
+        ]
+    ])
+
+
+def playing_keyboard(game_id):
     return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
@@ -48,43 +61,8 @@ def game_keyboard(game_id):
     ])
 
 
-async def finish_game(
-    context: ContextTypes.DEFAULT_TYPE,
-    chat_id: int,
-    game_id: str,
-    winner=None,
-    reason=None,
-):
-    game = ACTIVE_GAMES.get(chat_id)
-
-    if not game or game["id"] != game_id:
-        return
-
-    game["finished"] = True
-
-    if game.get("task"):
-        game["task"].cancel()
-
-    if winner:
-        elapsed = winner["time"] - game["start_time"]
-
-        text = (
-            "🏆 <b>برنده بازی سرعت عمل!</b>\n\n"
-            f"🥇 {winner['name']}\n"
-            f"⚡ زمان واکنش: <b>{elapsed:.3f} ثانیه</b>\n\n"
-            "آفرین! سریع‌ترین بازیکن این دور بود."
-        )
-
-    elif reason == "cancel":
-        text = "❌ بازی سرعت عمل لغو شد."
-
-    else:
-        text = (
-            "⏰ زمان بازی تمام شد!\n\n"
-            "هیچ‌کس در زمان تعیین‌شده واکنش نشان نداد."
-        )
-
-    keyboard = InlineKeyboardMarkup([
+def replay_keyboard(game_id):
+    return InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
                 "🔄 بازی دوباره",
@@ -93,70 +71,60 @@ async def finish_game(
         ]
     ])
 
-    try:
-        await context.bot.edit_message_text(
-            chat_id=chat_id,
-            message_id=game["message_id"],
-            text=text,
-            reply_markup=keyboard,
-            parse_mode="HTML",
-        )
-    except Exception:
-        logger.exception("Could not edit finished game message")
 
-    game["winner"] = winner
-
-
-async def start_signal(
-    context: ContextTypes.DEFAULT_TYPE,
-    chat_id: int,
-    game_id: str,
+async def create_game(
+    chat_id,
+    user,
+    context,
+    reply_to_message=None,
 ):
-    game = ACTIVE_GAMES.get(chat_id)
+    if chat_id in ACTIVE_GAMES:
+        return None
 
-    if not game or game["id"] != game_id:
-        return
+    game_id = make_game_id()
 
-    try:
-        await asyncio.sleep(random.randint(MIN_WAIT, MAX_WAIT))
-    except asyncio.CancelledError:
-        return
+    text = (
+        "⚡ <b>بازی سرعت عمل PULSE</b>\n\n"
+        f"👤 برگزارکننده: {user.mention_html()}\n\n"
+        "همه آماده باشید!\n"
+        "بعد از ظاهر شدن دکمه، سریع‌ترین نفر برنده می‌شود.\n\n"
+        "⏳ منتظر علامت شروع بمانید..."
+    )
 
-    game = ACTIVE_GAMES.get(chat_id)
-
-    if not game or game["id"] != game_id or game["finished"]:
-        return
-
-    game["started"] = True
-    game["start_time"] = time.perf_counter()
-
-    try:
-        await context.bot.edit_message_text(
-            chat_id=chat_id,
-            message_id=game["message_id"],
-            text=(
-                "🚀 <b>همین الان!</b>\n\n"
-                "سریع روی دکمه بزنید!"
-            ),
-            reply_markup=game_keyboard(game_id),
+    if reply_to_message:
+        sent = await reply_to_message.reply_text(
+            text,
             parse_mode="HTML",
+            reply_markup=waiting_keyboard(game_id),
         )
-    except Exception:
-        logger.exception("Could not show reaction signal")
-        ACTIVE_GAMES.pop(chat_id, None)
-        return
-
-    await asyncio.sleep(GAME_TIMEOUT)
-
-    game = ACTIVE_GAMES.get(chat_id)
-
-    if game and game["id"] == game_id and not game["finished"]:
-        await finish_game(
-            context,
-            chat_id,
-            game_id,
-            reason="timeout",
+    else:
+        sent = await context.bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            parse_mode="HTML",
+            reply_markup=waiting_keyboard(game_id),
         )
+
+    game = {
+        "id": game_id,
+        "message_id": sent.message_id,
+        "creator_id": user.id,
+        "creator_name": user.full_name,
+        "started": False,
+        "finished": False,
+        "start_time": None,
+        "winner": None,
+        "task": None,
+    }
+
+    ACTIVE_GAMES[chat_id] = game
+
+    task = asyncio.create_task(
+        run_game(context, chat_id, game_id)
+    )
+    game["task"] = task
+
+    return game
 
 
 async def fast_command(
@@ -179,43 +147,16 @@ async def fast_command(
 
     if chat.id in ACTIVE_GAMES:
         await message.reply_text(
-            "⚠️ یک بازی سرعت عمل در این گروه در حال اجراست."
+            "⚠️ در این گروه یک بازی سرعت عمل فعال است."
         )
         return
 
-    game_id = str(
-        random.SystemRandom().randint(100000, 999999)
+    await create_game(
+        chat_id=chat.id,
+        user=user,
+        context=context,
+        reply_to_message=message,
     )
-
-    sent = await message.reply_text(
-        "⚡ <b>بازی سرعت عمل PULSE</b>\n\n"
-        f"👤 برگزارکننده: {user.mention_html()}\n\n"
-        "همه آماده باشید!\n"
-        "بعد از ظاهر شدن دکمه، سریع‌ترین نفر برنده می‌شود.\n\n"
-        "⏳ منتظر علامت شروع بمانید...",
-        parse_mode="HTML",
-    )
-
-    ACTIVE_GAMES[chat.id] = {
-        "id": game_id,
-        "message_id": sent.message_id,
-        "creator_id": user.id,
-        "started": False,
-        "finished": False,
-        "start_time": None,
-        "winner": None,
-        "task": None,
-    }
-
-    task = asyncio.create_task(
-        start_signal(
-            context,
-            chat.id,
-            game_id,
-        )
-    )
-
-    ACTIVE_GAMES[chat.id]["task"] = task
 
 
 async def fast_text_entry(
@@ -224,11 +165,111 @@ async def fast_text_entry(
 ):
     message = update.effective_message
 
-    if not message:
+    if message and (message.text or "").strip() == "سرعت عمل":
+        await fast_command(update, context)
+
+
+async def run_game(context, chat_id, game_id):
+    try:
+        await asyncio.sleep(random.randint(MIN_WAIT, MAX_WAIT))
+
+        game = ACTIVE_GAMES.get(chat_id)
+
+        if not game or game["id"] != game_id or game["finished"]:
+            return
+
+        game["started"] = True
+        game["start_time"] = time.perf_counter()
+
+        await context.bot.edit_message_text(
+            chat_id=chat_id,
+            message_id=game["message_id"],
+            text=(
+                "🚀 <b>همین الان!</b>\n\n"
+                "سریع روی دکمه بزنید!"
+            ),
+            reply_markup=playing_keyboard(game_id),
+            parse_mode="HTML",
+        )
+
+        await asyncio.sleep(GAME_TIMEOUT)
+
+        game = ACTIVE_GAMES.get(chat_id)
+
+        if game and game["id"] == game_id and not game["finished"]:
+            await finish_game(
+                context,
+                chat_id,
+                game_id,
+                reason="timeout",
+            )
+
+    except asyncio.CancelledError:
         return
 
-    if (message.text or "").strip() == "سرعت عمل":
-        await fast_command(update, context)
+    except Exception:
+        logger.exception("Error while running reaction game")
+
+
+async def finish_game(
+    context,
+    chat_id,
+    game_id,
+    winner=None,
+    reason=None,
+):
+    game = ACTIVE_GAMES.get(chat_id)
+
+    if not game or game["id"] != game_id or game["finished"]:
+        return
+
+    # قبل از هر عملیات غیرهمزمان، بازی تمام‌شده علامت‌گذاری می‌شود.
+    game["finished"] = True
+    game["winner"] = winner
+
+    task = game.get("task")
+    current_task = asyncio.current_task()
+
+    if task and task is not current_task and not task.done():
+        task.cancel()
+
+    if winner:
+        elapsed = winner["time"] - game["start_time"]
+        safe_name = html.escape(winner["name"])
+
+        text = (
+            "🏆 <b>برنده بازی سرعت عمل!</b>\n\n"
+            f"🥇 <b>{safe_name}</b>\n"
+            f"⚡ زمان واکنش: <b>{elapsed:.3f} ثانیه</b>\n\n"
+            "آفرین! سریع‌ترین بازیکن این دور بود."
+        )
+        keyboard = replay_keyboard(game_id)
+
+    elif reason == "timeout":
+        text = (
+            "⏰ <b>زمان بازی تمام شد!</b>\n\n"
+            "هیچ‌کس در زمان تعیین‌شده واکنش نشان نداد."
+        )
+        keyboard = replay_keyboard(game_id)
+
+    else:
+        text = "❌ بازی سرعت عمل لغو شد."
+        keyboard = None
+
+    try:
+        await context.bot.edit_message_text(
+            chat_id=chat_id,
+            message_id=game["message_id"],
+            text=text,
+            reply_markup=keyboard,
+            parse_mode="HTML",
+        )
+    except Exception:
+        logger.exception("Could not edit finished game message")
+
+    if reason == "cancel":
+        if ACTIVE_GAMES.get(chat_id) is game:
+            ACTIVE_GAMES.pop(chat_id, None)
 
 
 async def fast_callback(
@@ -237,25 +278,29 @@ async def fast_callback(
 ):
     query = update.callback_query
 
-    if not query:
+    if not query or not query.message:
         return
 
     data = query.data or ""
     user = query.from_user
-    chat = query.message.chat
-    chat_id = chat.id
+    chat_id = query.message.chat.id
 
-    if data.startswith("fast_hit:"):
-        game_id = data.split(":", 1)[1]
-        game = ACTIVE_GAMES.get(chat_id)
+    try:
+        action, game_id = data.split(":", 1)
+    except ValueError:
+        await query.answer("درخواست نامعتبر است.")
+        return
 
-        if not game or game["id"] != game_id:
-            await query.answer(
-                "این بازی دیگر فعال نیست.",
-                show_alert=True,
-            )
-            return
+    game = ACTIVE_GAMES.get(chat_id)
 
+    if not game or game["id"] != game_id:
+        await query.answer(
+            "این بازی دیگر فعال نیست.",
+            show_alert=True,
+        )
+        return
+
+    if action == "fast_hit":
         if game["finished"]:
             await query.answer(
                 "این بازی تمام شده است.",
@@ -270,9 +315,8 @@ async def fast_callback(
             )
             return
 
+        # ثبت برنده قبل از اولین await برای جلوگیری از ثبت دو برنده
         reaction_time = time.perf_counter()
-
-        await query.answer("⚡ واکنش ثبت شد!")
 
         winner = {
             "id": user.id,
@@ -280,24 +324,35 @@ async def fast_callback(
             "time": reaction_time,
         }
 
-        await finish_game(
-            context,
-            chat_id,
-            game_id,
-            winner=winner,
+        game["finished"] = True
+        game["winner"] = winner
+
+        task = game.get("task")
+        if task and task is not asyncio.current_task() and not task.done():
+            task.cancel()
+
+        elapsed = reaction_time - game["start_time"]
+        safe_name = html.escape(user.full_name)
+
+        text = (
+            "🏆 <b>برنده بازی سرعت عمل!</b>\n\n"
+            f"🥇 <b>{safe_name}</b>\n"
+            f"⚡ زمان واکنش: <b>{elapsed:.3f} ثانیه</b>\n\n"
+            "آفرین! سریع‌ترین بازیکن این دور بود."
         )
 
-    elif data.startswith("fast_cancel:"):
-        game_id = data.split(":", 1)[1]
-        game = ACTIVE_GAMES.get(chat_id)
+        await query.answer("⚡ واکنش تو ثبت شد!")
 
-        if not game or game["id"] != game_id:
-            await query.answer(
-                "این بازی دیگر فعال نیست.",
-                show_alert=True,
+        try:
+            await query.edit_message_text(
+                text,
+                reply_markup=replay_keyboard(game_id),
+                parse_mode="HTML",
             )
-            return
+        except Exception:
+            logger.exception("Could not show winner")
 
+    elif action == "fast_cancel":
         if user.id != game["creator_id"]:
             await query.answer(
                 "فقط برگزارکننده می‌تواند بازی را لغو کند.",
@@ -314,17 +369,7 @@ async def fast_callback(
             reason="cancel",
         )
 
-    elif data.startswith("fast_again:"):
-        game_id = data.split(":", 1)[1]
-        game = ACTIVE_GAMES.get(chat_id)
-
-        if not game or game["id"] != game_id:
-            await query.answer(
-                "اطلاعات این بازی در دسترس نیست.",
-                show_alert=True,
-            )
-            return
-
+    elif action == "fast_again":
         if not game["finished"]:
             await query.answer(
                 "این بازی هنوز تمام نشده است.",
@@ -332,65 +377,21 @@ async def fast_callback(
             )
             return
 
+        # بازی قبلی پیش از ساخت بازی جدید آزاد می‌شود.
+        if ACTIVE_GAMES.get(chat_id) is game:
+            ACTIVE_GAMES.pop(chat_id, None)
+
         await query.answer("بازی جدید آماده می‌شود!")
 
-        # پاک‌کردن بازی قبلی و شروع دور جدید
-        ACTIVE_GAMES.pop(chat_id, None)
-
-        await fast_command_from_callback(
-            query,
-            context,
+        await create_game(
+            chat_id=chat_id,
+            user=user,
+            context=context,
+            reply_to_message=query.message,
         )
 
 
-async def fast_command_from_callback(
-    query,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    chat = query.message.chat
-    user = query.from_user
-
-    if chat.type == "private":
-        return
-
-    game_id = str(
-        random.SystemRandom().randint(100000, 999999)
-    )
-
-    sent = await query.message.reply_text(
-        "⚡ <b>بازی سرعت عمل PULSE</b>\n\n"
-        f"👤 برگزارکننده: {user.mention_html()}\n\n"
-        "همه آماده باشید!\n"
-        "بعد از ظاهر شدن علامت شروع، سریع‌ترین نفر برنده می‌شود.\n\n"
-        "⏳ منتظر بمانید...",
-        parse_mode="HTML",
-    )
-
-    ACTIVE_GAMES[chat.id] = {
-        "id": game_id,
-        "message_id": sent.message_id,
-        "creator_id": user.id,
-        "started": False,
-        "finished": False,
-        "start_time": None,
-        "winner": None,
-        "task": None,
-    }
-
-    task = asyncio.create_task(
-        start_signal(
-            context,
-            chat.id,
-            game_id,
-        )
-    )
-
-    ACTIVE_GAMES[chat.id]["task"] = task
-
-
-def register_fast_reaction_handlers(
-    application: Application,
-):
+def register_fast_reaction_handlers(application: Application):
     application.add_handler(
         CommandHandler("fast", fast_command)
     )
