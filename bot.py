@@ -1,3 +1,4 @@
+
 import os
 import re
 import logging
@@ -28,6 +29,7 @@ from fast_reaction import register_fast_reaction_handlers
 
 # بازی حقیقت یا جرئت
 from pulse_truth_dare import register_handlers
+from pulse_truth_dare.game import start_game
 
 
 OWNER_ID = 7361198009
@@ -147,7 +149,9 @@ GAME_TEXT_COMMANDS = re.compile(
     r"بازی موش و گربه|"
     r"سنگ کاغذ قیچی|"
     r"سنگ کاغذ|"
-    r"سرعت عمل"
+    r"سرعت عمل|"
+    r"حقیقت یا جرئت|"
+    r"بازی حقیقت یا جرئت"
     r")\s*$"
 )
 
@@ -266,7 +270,8 @@ async def help_command(
         "/fast\n\n"
 
         "🎲 بازی حقیقت یا جرئت:\n"
-        "/truthdare mixed 10\n"
+        "حقیقت یا جرئت\n"
+        "/truthdare\n\n"
         "حالت‌ها: ordinary، positive، negative، mixed\n"
         "تعداد سؤال‌ها: 5، 10، 15، 20\n\n"
 
@@ -285,6 +290,14 @@ async def cat_mouse_text_entry(
 ):
     from pulse_cat_mouse.game import mousegame_command
     await mousegame_command(update, context)
+
+
+# شروع بازی حقیقت یا جرئت با عبارت فارسی
+async def truth_dare_text_entry(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    await start_game(update, context)
 
 
 def main():
@@ -347,6 +360,16 @@ def main():
     # بازی حقیقت یا جرئت
     register_handlers(application)
 
+    # عبارت فارسی بازی حقیقت یا جرئت
+    application.add_handler(
+        MessageHandler(
+            filters.Regex(
+                r"^\s*(حقیقت یا جرئت|بازی حقیقت یا جرئت)\s*$"
+            ),
+            truth_dare_text_entry,
+        )
+    )
+
     # عبارت فارسی بازی موش و گربه
     application.add_handler(
         MessageHandler(
@@ -363,3 +386,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
