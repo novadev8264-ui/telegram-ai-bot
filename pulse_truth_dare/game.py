@@ -37,15 +37,30 @@ def mention(user):
 def setup_keyboard():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("معمولی", callback_data="td:mode:ordinary"),
-            InlineKeyboardButton("مثبت", callback_data="td:mode:positive"),
+            InlineKeyboardButton(
+                "معمولی",
+                callback_data="td:mode:ordinary",
+            ),
+            InlineKeyboardButton(
+                "مثبت",
+                callback_data="td:mode:positive",
+            ),
         ],
         [
-            InlineKeyboardButton("منفی", callback_data="td:mode:negative"),
-            InlineKeyboardButton("ترکیبی", callback_data="td:mode:mixed"),
+            InlineKeyboardButton(
+                "منفی",
+                callback_data="td:mode:negative",
+            ),
+            InlineKeyboardButton(
+                "ترکیبی",
+                callback_data="td:mode:mixed",
+            ),
         ],
         [
-            InlineKeyboardButton("❌ لغو", callback_data="td:cancel_setup"),
+            InlineKeyboardButton(
+                "❌ لغو",
+                callback_data="td:cancel_setup",
+            ),
         ],
     ])
 
@@ -53,15 +68,30 @@ def setup_keyboard():
 def count_keyboard():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("۵ سؤال", callback_data="td:count:5"),
-            InlineKeyboardButton("۱۰ سؤال", callback_data="td:count:10"),
+            InlineKeyboardButton(
+                "۵ سؤال",
+                callback_data="td:count:5",
+            ),
+            InlineKeyboardButton(
+                "۱۰ سؤال",
+                callback_data="td:count:10",
+            ),
         ],
         [
-            InlineKeyboardButton("۱۵ سؤال", callback_data="td:count:15"),
-            InlineKeyboardButton("۲۰ سؤال", callback_data="td:count:20"),
+            InlineKeyboardButton(
+                "۱۵ سؤال",
+                callback_data="td:count:15",
+            ),
+            InlineKeyboardButton(
+                "۲۰ سؤال",
+                callback_data="td:count:20",
+            ),
         ],
         [
-            InlineKeyboardButton("⬅️ بازگشت", callback_data="td:back_mode"),
+            InlineKeyboardButton(
+                "⬅️ بازگشت",
+                callback_data="td:back_mode",
+            ),
         ],
     ])
 
@@ -79,7 +109,10 @@ def delivery_keyboard():
             ),
         ],
         [
-            InlineKeyboardButton("⬅️ بازگشت", callback_data="td:back_count"),
+            InlineKeyboardButton(
+                "⬅️ بازگشت",
+                callback_data="td:back_count",
+            ),
         ],
     ])
 
@@ -317,9 +350,11 @@ async def send_question(chat_id, player, game, context):
         except Exception:
             await context.bot.send_message(
                 chat_id,
-                f"⚠️ ارسال پیام خصوصی به {mention(player)} ممکن نشد.\n"
-                "این بازیکن باید ابتدا ربات را در خصوصی باز کند "
-                "و دستور /start را بفرستد.",
+                f"⚠️ ارسال خصوصی برای {mention(player)} ممکن نشد.\n"
+                "بازیکن باید ابتدا ربات را در خصوصی باز کند "
+                "و دستور /start را بفرستد.\n\n"
+                f"{message}",
+                reply_markup=question_keyboard(chat_id),
                 parse_mode="HTML",
             )
 
@@ -377,6 +412,9 @@ async def start_game(update, context):
     chat = update.effective_chat
     user = update.effective_user
 
+    if not chat or not user or not update.message:
+        return
+
     if chat.type == ChatType.PRIVATE:
         await update.message.reply_text(
             "این بازی فقط داخل گروه قابل اجراست."
@@ -400,15 +438,16 @@ async def start_game(update, context):
         "حالت سؤال‌ها را انتخاب کن:",
         reply_markup=setup_keyboard(),
         parse_mode="HTML",
-    )
-
-
-async def game_callback(update, context):
+        )
+    async def game_callback(update, context):
     query = update.callback_query
+
+    if not query or not query.message:
+        return
+
     data = query.data.split(":")
     action = data[1]
 
-    # شناسه گروه در دکمه‌های مربوط به نوبت و سؤال قرار دارد.
     chat_id = query.message.chat.id
 
     if len(data) >= 3:
@@ -424,7 +463,10 @@ async def game_callback(update, context):
         setup = SETUPS.get(chat_id)
 
         if not setup:
-            await query.answer("پنل فعال نیست.", show_alert=True)
+            await query.answer(
+                "پنل فعال نیست.",
+                show_alert=True,
+            )
             return
 
         if user.id not in (setup["owner_id"], OWNER_ID):
@@ -437,11 +479,25 @@ async def game_callback(update, context):
         SETUPS.pop(chat_id, None)
 
         await query.answer("پنل لغو شد.")
-        await query.message.edit_text("❌ پنل ساخت بازی لغو شد.")
+        await query.message.edit_text(
+            "❌ پنل ساخت بازی لغو شد."
+        )
         return
 
-    # بازگشت در پنل تنظیمات
+    # بازگشت به انتخاب حالت
     if action == "back_mode":
+        setup = SETUPS.get(chat_id)
+
+        if not setup or user.id not in (
+            setup["owner_id"],
+            OWNER_ID,
+        ):
+            await query.answer(
+                "اجازه تغییر تنظیمات را نداری.",
+                show_alert=True,
+            )
+            return
+
         await query.answer()
         await query.message.edit_text(
             "حالت سؤال‌ها را انتخاب کن:",
@@ -449,7 +505,20 @@ async def game_callback(update, context):
         )
         return
 
+    # بازگشت به انتخاب تعداد
     if action == "back_count":
+        setup = SETUPS.get(chat_id)
+
+        if not setup or user.id not in (
+            setup["owner_id"],
+            OWNER_ID,
+        ):
+            await query.answer(
+                "اجازه تغییر تنظیمات را نداری.",
+                show_alert=True,
+            )
+            return
+
         await query.answer()
         await query.message.edit_text(
             "تعداد سؤال برای هر بازیکن را انتخاب کن:",
@@ -475,17 +544,24 @@ async def game_callback(update, context):
             )
             return
 
-        if action == "mode":
-            mode = data[2]
+        if len(data) < 3:
+            await query.answer(
+                "اطلاعات انتخاب ناقص است.",
+                show_alert=True,
+            )
+            return
 
-            if mode not in QUESTIONS:
+        value = data[2]
+
+        if action == "mode":
+            if value not in QUESTIONS:
                 await query.answer(
                     "حالت انتخابی معتبر نیست.",
                     show_alert=True,
                 )
                 return
 
-            setup["mode"] = mode
+            setup["mode"] = value
 
             await query.answer()
             await query.message.edit_text(
@@ -496,7 +572,7 @@ async def game_callback(update, context):
 
         if action == "count":
             try:
-                count = int(data[2])
+                count = int(value)
             except ValueError:
                 await query.answer(
                     "تعداد نامعتبر است.",
@@ -521,7 +597,7 @@ async def game_callback(update, context):
             return
 
         if action == "delivery":
-            delivery = data[2]
+            delivery = value
 
             if delivery not in ("private", "group"):
                 await query.answer(
@@ -581,7 +657,7 @@ async def game_callback(update, context):
         )
         return
 
-    # پیوستن
+    # پیوستن به بازی
     if action == "join":
         if game["started"]:
             await query.answer(
@@ -620,7 +696,7 @@ async def game_callback(update, context):
     if action == "leave":
         if game["started"]:
             await query.answer(
-                "بازی شروع شده و امکان خروج از پنل وجود ندارد.",
+                "بازی شروع شده و امکان خروج وجود ندارد.",
                 show_alert=True,
             )
             return
@@ -653,8 +729,8 @@ async def game_callback(update, context):
         )
         return
 
-    # شروع یا لغو بازی
-    if action in ("start", "cancel"):
+    # شروع بازی
+    if action == "start":
         allowed = await is_manager(
             context,
             chat_id,
@@ -666,15 +742,6 @@ async def game_callback(update, context):
             await query.answer(
                 "فقط سازنده، ادمین گروه یا مالک ربات اجازه دارد.",
                 show_alert=True,
-            )
-            return
-
-        if action == "cancel":
-            GAMES.pop(chat_id, None)
-
-            await query.answer("بازی لغو شد.")
-            await query.message.reply_text(
-                "❌ بازی حقیقت و جرأت لغو شد."
             )
             return
 
@@ -697,9 +764,35 @@ async def game_callback(update, context):
         game["turn"] = 0
 
         await query.answer("بازی شروع شد!")
-        await query.message.reply_text("🚀 بازی شروع شد!")
+        await query.message.reply_text(
+            "🚀 بازی شروع شد!"
+        )
 
         await show_turn(chat_id, context)
+        return
+
+    # لغو بازی
+    if action == "cancel":
+        allowed = await is_manager(
+            context,
+            chat_id,
+            user.id,
+            game,
+        )
+
+        if not allowed:
+            await query.answer(
+                "فقط مدیران بازی می‌توانند آن را لغو کنند.",
+                show_alert=True,
+            )
+            return
+
+        GAMES.pop(chat_id, None)
+
+        await query.answer("بازی لغو شد.")
+        await query.message.reply_text(
+            "❌ بازی حقیقت و جرأت لغو شد."
+        )
         return
 
     if not game["started"]:
@@ -709,7 +802,7 @@ async def game_callback(update, context):
         )
         return
 
-    # کنترل مدیریتی نوبت
+    # رفتن به بازیکن بعدی توسط مدیر
     if action == "next":
         allowed = await is_manager(
             context,
@@ -733,35 +826,26 @@ async def game_callback(update, context):
             return
 
         await query.answer("نوبت بعدی")
-        await advance_turn(chat_id, context, skipped=True)
-        return
-
-    # کنترل لغو بازی از صفحه نوبت
-    if action == "cancel":
-        allowed = await is_manager(
-            context,
+        await advance_turn(
             chat_id,
-            user.id,
-            game,
+            context,
+            skipped=True,
         )
-
-        if not allowed:
-            await query.answer(
-                "فقط مدیران بازی می‌توانند آن را لغو کنند.",
-                show_alert=True,
-            )
-            return
-
-        GAMES.pop(chat_id, None)
-
-        await query.answer("بازی لغو شد.")
-        await query.message.reply_text("❌ بازی لغو شد.")
         return
 
-    # از اینجا به بعد فقط بازیکن نوبت اجازه دارد
+    # از اینجا فقط بازیکن نوبت‌دار اجازه دارد
     if user.id != game["current_user"]:
         await query.answer(
             "این نوبت متعلق به شما نیست.",
+            show_alert=True,
+        )
+        return
+
+    player = get_player(game, user.id)
+
+    if player is None:
+        await query.answer(
+            "بازیکن در این بازی پیدا نشد.",
             show_alert=True,
         )
         return
@@ -780,18 +864,20 @@ async def game_callback(update, context):
             game["used"][key],
         )
 
-               game["current_type"] = question_type
+        game["current_type"] = question_type
         game["current_question"] = question
 
         await query.answer()
+
         await send_question(
             chat_id,
-            user,
+            player,
             game,
             context,
         )
+        return
 
-    # سؤال جدید
+    # دریافت سؤال جدید
     if action == "change":
         if not game["current_type"]:
             await query.answer(
@@ -811,9 +897,10 @@ async def game_callback(update, context):
         game["current_question"] = question
 
         await query.answer("سؤال جدید")
+
         await send_question(
             chat_id,
-            user,
+            player,
             game,
             context,
         )
@@ -855,4 +942,4 @@ def register_handlers(application):
             game_callback,
             pattern=r"^td:",
         )
-                               )
+    )
