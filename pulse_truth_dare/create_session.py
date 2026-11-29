@@ -1,5 +1,6 @@
 import asyncio
 import os
+
 from telethon import TelegramClient
 
 
@@ -14,7 +15,7 @@ async def main():
     client = TelegramClient(
         "pulse_voice_session",
         int(api_id),
-        api_hash,
+        api_hash
     )
 
     await client.start()
