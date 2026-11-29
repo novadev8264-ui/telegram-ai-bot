@@ -37,30 +37,15 @@ def mention(user):
 def setup_keyboard():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton(
-                "معمولی",
-                callback_data="td:mode:ordinary",
-            ),
-            InlineKeyboardButton(
-                "مثبت",
-                callback_data="td:mode:positive",
-            ),
+            InlineKeyboardButton("معمولی", callback_data="td:mode:ordinary"),
+            InlineKeyboardButton("مثبت", callback_data="td:mode:positive"),
         ],
         [
-            InlineKeyboardButton(
-                "منفی",
-                callback_data="td:mode:negative",
-            ),
-            InlineKeyboardButton(
-                "ترکیبی",
-                callback_data="td:mode:mixed",
-            ),
+            InlineKeyboardButton("منفی", callback_data="td:mode:negative"),
+            InlineKeyboardButton("ترکیبی", callback_data="td:mode:mixed"),
         ],
         [
-            InlineKeyboardButton(
-                "❌ لغو",
-                callback_data="td:cancel_setup",
-            ),
+            InlineKeyboardButton("❌ لغو", callback_data="td:cancel_setup"),
         ],
     ])
 
@@ -68,30 +53,15 @@ def setup_keyboard():
 def count_keyboard():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton(
-                "۵ سؤال",
-                callback_data="td:count:5",
-            ),
-            InlineKeyboardButton(
-                "۱۰ سؤال",
-                callback_data="td:count:10",
-            ),
+            InlineKeyboardButton("۵ سؤال", callback_data="td:count:5"),
+            InlineKeyboardButton("۱۰ سؤال", callback_data="td:count:10"),
         ],
         [
-            InlineKeyboardButton(
-                "۱۵ سؤال",
-                callback_data="td:count:15",
-            ),
-            InlineKeyboardButton(
-                "۲۰ سؤال",
-                callback_data="td:count:20",
-            ),
+            InlineKeyboardButton("۱۵ سؤال", callback_data="td:count:15"),
+            InlineKeyboardButton("۲۰ سؤال", callback_data="td:count:20"),
         ],
         [
-            InlineKeyboardButton(
-                "⬅️ بازگشت",
-                callback_data="td:back_mode",
-            ),
+            InlineKeyboardButton("⬅️ بازگشت", callback_data="td:back_mode"),
         ],
     ])
 
@@ -109,10 +79,7 @@ def delivery_keyboard():
             ),
         ],
         [
-            InlineKeyboardButton(
-                "⬅️ بازگشت",
-                callback_data="td:back_count",
-            ),
+            InlineKeyboardButton("⬅️ بازگشت", callback_data="td:back_count"),
         ],
     ])
 
@@ -120,24 +87,12 @@ def delivery_keyboard():
 def lobby_keyboard():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton(
-                "➕ پیوستن به بازی",
-                callback_data="td:join",
-            ),
-            InlineKeyboardButton(
-                "➖ لغو پیوستن",
-                callback_data="td:leave",
-            ),
+            InlineKeyboardButton("➕ پیوستن به بازی", callback_data="td:join"),
+            InlineKeyboardButton("➖ لغو پیوستن", callback_data="td:leave"),
         ],
         [
-            InlineKeyboardButton(
-                "▶️ شروع بازی",
-                callback_data="td:start",
-            ),
-            InlineKeyboardButton(
-                "❌ لغو بازی",
-                callback_data="td:cancel",
-            ),
+            InlineKeyboardButton("▶️ شروع بازی", callback_data="td:start"),
+            InlineKeyboardButton("❌ لغو بازی", callback_data="td:cancel"),
         ],
     ])
 
@@ -226,13 +181,8 @@ async def is_manager(context, chat_id, user_id, game):
         return True
 
     try:
-        member = await context.bot.get_chat_member(
-            chat_id,
-            user_id,
-        )
-
+        member = await context.bot.get_chat_member(chat_id, user_id)
         return member.status in ("administrator", "creator")
-
     except Exception:
         return False
 
@@ -274,7 +224,6 @@ async def finish_game(chat_id, context):
 
     for player in game["players"]:
         completed = player_progress(game, player.id)
-
         lines.append(
             f"• {mention(player)} : "
             f"{completed} از {game['question_count']} سؤال"
@@ -320,11 +269,7 @@ async def send_question(chat_id, player, game, context):
     question_type = game["current_type"]
     question = html.escape(game["current_question"])
 
-    label = (
-        "💬 حقیقت"
-        if question_type == "truth"
-        else "🔥 جرأت"
-    )
+    label = "💬 حقیقت" if question_type == "truth" else "🔥 جرأت"
 
     message = (
         f"{label}\n\n"
@@ -357,7 +302,6 @@ async def send_question(chat_id, player, game, context):
                 reply_markup=question_keyboard(chat_id),
                 parse_mode="HTML",
             )
-
     else:
         await context.bot.send_message(
             chat_id,
@@ -383,28 +327,22 @@ async def advance_turn(chat_id, context, skipped=False):
     if current_player is None:
         return
 
-    game["progress"][current_id] = (
-        player_progress(game, current_id) + 1
-    )
+    game["progress"][current_id] = player_progress(
+        game,
+        current_id,
+    ) + 1
 
     current_index = game["players"].index(current_player)
 
-    game["turn"] = (
-        current_index + 1
-    ) % len(game["players"])
+    game["turn"] = (current_index + 1) % len(game["players"])
 
     game["current_user"] = None
     game["current_type"] = None
     game["current_question"] = None
 
-    message = (
-        "⏭ نوبت رد شد."
-        if skipped
-        else "✅ پاسخ ثبت شد."
-    )
+    message = "⏭ نوبت رد شد." if skipped else "✅ پاسخ ثبت شد."
 
     await context.bot.send_message(chat_id, message)
-
     await show_turn(chat_id, context)
 
 
@@ -433,6 +371,7 @@ async def start_game(update, context):
         "count": None,
     }
 
+    
     await update.message.reply_text(
         "🎮 <b>بازی حقیقت و جرأت PULSE</b>\n\n"
         "حالت سؤال‌ها را انتخاب کن:",
@@ -446,10 +385,14 @@ async def start_game(update, context):
         return
 
     data = query.data.split(":")
-    action = data[1]
+    if len(data) < 2:
+        await query.answer("درخواست نامعتبر است.", show_alert=True)
+        return
 
+    action = data[1]
     chat_id = query.message.chat.id
 
+    # دکمه‌های سؤال خصوصی، شناسه گروه را داخل callback دارند.
     if len(data) >= 3:
         try:
             chat_id = int(data[2])
@@ -463,10 +406,7 @@ async def start_game(update, context):
         setup = SETUPS.get(chat_id)
 
         if not setup:
-            await query.answer(
-                "پنل فعال نیست.",
-                show_alert=True,
-            )
+            await query.answer("پنل فعال نیست.", show_alert=True)
             return
 
         if user.id not in (setup["owner_id"], OWNER_ID):
@@ -477,21 +417,15 @@ async def start_game(update, context):
             return
 
         SETUPS.pop(chat_id, None)
-
         await query.answer("پنل لغو شد.")
-        await query.message.edit_text(
-            "❌ پنل ساخت بازی لغو شد."
-        )
+        await query.message.edit_text("❌ پنل ساخت بازی لغو شد.")
         return
 
     # بازگشت به انتخاب حالت
     if action == "back_mode":
         setup = SETUPS.get(chat_id)
 
-        if not setup or user.id not in (
-            setup["owner_id"],
-            OWNER_ID,
-        ):
+        if not setup or user.id not in (setup["owner_id"], OWNER_ID):
             await query.answer(
                 "اجازه تغییر تنظیمات را نداری.",
                 show_alert=True,
@@ -509,10 +443,7 @@ async def start_game(update, context):
     if action == "back_count":
         setup = SETUPS.get(chat_id)
 
-        if not setup or user.id not in (
-            setup["owner_id"],
-            OWNER_ID,
-        ):
+        if not setup or user.id not in (setup["owner_id"], OWNER_ID):
             await query.answer(
                 "اجازه تغییر تنظیمات را نداری.",
                 show_alert=True,
@@ -597,9 +528,7 @@ async def start_game(update, context):
             return
 
         if action == "delivery":
-            delivery = value
-
-            if delivery not in ("private", "group"):
+            if value not in ("private", "group"):
                 await query.answer(
                     "روش ارسال نامعتبر است.",
                     show_alert=True,
@@ -618,7 +547,7 @@ async def start_game(update, context):
                 "players": [user],
                 "mode": setup["mode"],
                 "question_count": setup["count"],
-                "delivery": delivery,
+                "delivery": value,
                 "progress": {user.id: 0},
                 "used": {},
                 "turn": 0,
@@ -629,7 +558,6 @@ async def start_game(update, context):
             }
 
             SETUPS.pop(chat_id, None)
-
             game = GAMES[chat_id]
 
             await query.answer()
@@ -639,7 +567,7 @@ async def start_game(update, context):
                 f"حالت: {MODE_NAMES[game['mode']]}\n"
                 f"سؤال برای هر بازیکن: {game['question_count']}\n"
                 f"روش ارسال: "
-                f"{'خصوصی' if delivery == 'private' else 'داخل گروه'}\n"
+                f"{'خصوصی' if value == 'private' else 'داخل گروه'}\n"
                 "حداکثر بازیکنان: ۱۰\n\n"
                 "برای ورود به بازی دکمه پیوستن را بزنید.\n"
                 "حداقل دو بازیکن برای شروع لازم است.",
@@ -684,7 +612,6 @@ async def start_game(update, context):
         game["progress"][user.id] = 0
 
         await query.answer("به بازی پیوستی!")
-
         await query.message.reply_text(
             f"✅ {mention(user)} وارد بازی شد.\n\n"
             f"<b>بازیکنان:</b>\n{roster_text(game)}",
@@ -721,7 +648,6 @@ async def start_game(update, context):
         game["progress"].pop(user.id, None)
 
         await query.answer("از بازی خارج شدی.")
-
         await query.message.reply_text(
             f"➖ {mention(user)} از بازی خارج شد.\n\n"
             f"<b>بازیکنان:</b>\n{roster_text(game)}",
@@ -764,10 +690,7 @@ async def start_game(update, context):
         game["turn"] = 0
 
         await query.answer("بازی شروع شد!")
-        await query.message.reply_text(
-            "🚀 بازی شروع شد!"
-        )
-
+        await query.message.reply_text("🚀 بازی شروع شد!")
         await show_turn(chat_id, context)
         return
 
@@ -868,7 +791,6 @@ async def start_game(update, context):
         game["current_question"] = question
 
         await query.answer()
-
         await send_question(
             chat_id,
             player,
@@ -897,7 +819,6 @@ async def start_game(update, context):
         game["current_question"] = question
 
         await query.answer("سؤال جدید")
-
         await send_question(
             chat_id,
             player,
@@ -942,4 +863,4 @@ def register_handlers(application):
             game_callback,
             pattern=r"^td:",
         )
-    )
+)
