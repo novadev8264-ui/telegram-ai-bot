@@ -1,10 +1,18 @@
+import html
+import os
 import random
+
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.constants import ChatType
 from telegram.ext import CommandHandler, CallbackQueryHandler
 
-from .questions import get_question, QUESTIONS
+from .questions import QUESTIONS, get_question
 
-GAMES = {}
+
+OWNER_ID = int(os.getenv("OWNER_ID", "7361198009"))
+
+MAX_PLAYERS = 10
+QUESTION_COUNTS = (5, 10, 15, 20)
 
 MODE_NAMES = {
     "ordinary": "معمولی",
@@ -13,279 +21,838 @@ MODE_NAMES = {
     "mixed": "ترکیبی",
 }
 
-QUESTION_COUNTS = (5, 10, 15, 20)
+GAMES = {}
+SETUPS = {}
 
 
 def player_name(user):
-    name = user.full_name or user.first_name or "بازیکن"
-    return name
+    return user.full_name or user.first_name or "بازیکن"
 
 
 def mention(user):
-    # لینک کلیک‌پذیر است؛ شناسه عددی در متن نمایش داده نمی‌شود.
-    return f'<a href="tg://user?id={user.id}">{player_name(user)}</a>'
+    name = html.escape(player_name(user))
+    return f'<a href="tg://user?id={user.id}">{name}</a>'
 
 
-def main_keyboard():
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("➕ پیوستن به بازی", callback_data="td:join")],
-        [InlineKeyboardButton("▶️ شروع بازی", callback_data="td:start")],
-        [InlineKeyboardButton("❌ لغو بازی", callback_data="td:cancel")],
-    ])
-
-
-def turn_keyboard():
+def setup_keyboard():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("💬 حقیقت", callback_data="td:truth"),
-            InlineKeyboardButton("🔥 جرأت", callback_data="td:dare"),
+            InlineKeyboardButton("معمولی", callback_data="td:mode:ordinary"),
+            InlineKeyboardButton("مثبت", callback_data="td:mode:positive"),
         ],
         [
-            InlineKeyboardButton("⏭ رد کردن نوبت", callback_data="td:skip"),
-            InlineKeyboardButton("❌ لغو بازی", callback_data="td:cancel"),
+            InlineKeyboardButton("منفی", callback_data="td:mode:negative"),
+            InlineKeyboardButton("ترکیبی", callback_data="td:mode:mixed"),
+        ],
+        [
+            InlineKeyboardButton("❌ لغو", callback_data="td:cancel_setup"),
         ],
     ])
 
 
-def question_keyboard():
+def count_keyboard():
     return InlineKeyboardMarkup([
         [
-            InlineKeyboardButton("🔄 سؤال جدید", callback_data="td:change"),
-            InlineKeyboardButton("✅ پاسخ دادم", callback_data="td:done"),
+            InlineKeyboardButton("۵ سؤال", callback_data="td:count:5"),
+            InlineKeyboardButton("۱۰ سؤال", callback_data="td:count:10"),
         ],
         [
-            InlineKeyboardButton("⏭ رد کردن نوبت", callback_data="td:skip"),
-            InlineKeyboardButton("❌ لغو بازی", callback_data="td:cancel"),
+            InlineKeyboardButton("۱۵ سؤال", callback_data="td:count:15"),
+            InlineKeyboardButton("۲۰ سؤال", callback_data="td:count:20"),
+        ],
+        [
+            InlineKeyboardButton("⬅️ بازگشت", callback_data="td:back_mode"),
         ],
     ])
 
 
-def is_admin(user_id, game):
-    return user_id == game["owner_id"]
+def delivery_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "📩 ارسال خصوصی",
+                callback_data="td:delivery:private",
+            ),
+            InlineKeyboardButton(
+                "👥 ارسال در گروه",
+                callback_data="td:delivery:group",
+            ),
+        ],
+        [
+            InlineKeyboardButton("⬅️ بازگشت", callback_data="td:back_count"),
+        ],
+    ])
+
+
+def lobby_keyboard():
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "➕ پیوستن به بازی",
+                callback_data="td:join",
+            ),
+            InlineKeyboardButton(
+                "➖ لغو پیوستن",
+                callback_data="td:leave",
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                "▶️ شروع بازی",
+                callback_data="td:start",
+            ),
+            InlineKeyboardButton(
+                "❌ لغو بازی",
+                callback_data="td:cancel",
+            ),
+        ],
+    ])
+
+
+def turn_keyboard(chat_id):
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "💬 حقیقت",
+                callback_data=f"td:truth:{chat_id}",
+            ),
+            InlineKeyboardButton(
+                "🔥 جرأت",
+                callback_data=f"td:dare:{chat_id}",
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                "⏭ رد سؤال",
+                callback_data=f"td:skip:{chat_id}",
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                "⏭ بازیکن بعدی (مدیر)",
+                callback_data=f"td:next:{chat_id}",
+            ),
+            InlineKeyboardButton(
+                "❌ لغو بازی",
+                callback_data=f"td:cancel:{chat_id}",
+            ),
+        ],
+    ])
+
+
+def question_keyboard(chat_id):
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                "🔄 سؤال جدید",
+                callback_data=f"td:change:{chat_id}",
+            ),
+            InlineKeyboardButton(
+                "✅ پاسخ دادم",
+                callback_data=f"td:done:{chat_id}",
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                "⏭ رد سؤال",
+                callback_data=f"td:skip:{chat_id}",
+            ),
+        ],
+    ])
 
 
 def get_game(chat_id):
     return GAMES.get(chat_id)
 
 
-def player_used(game, user_id, question_type):
-    key = (user_id, question_type)
-    if key not in game["used"]:
-        game["used"][key] = set()
-    return game["used"][key]
+def get_player(game, user_id):
+    for player in game["players"]:
+        if player.id == user_id:
+            return player
+    return None
+
+
+def player_progress(game, user_id):
+    return game["progress"].get(user_id, 0)
 
 
 def roster_text(game):
-    lines = []
-    for index, user in enumerate(game["players"], start=1):
-        lines.append(f"{index}. {mention(user)}")
+    if not game["players"]:
+        return "هنوز بازیکنی وارد بازی نشده است."
 
-    return "\n".join(lines) if lines else "هنوز کسی وارد بازی نشده است."
+    lines = []
+
+    for number, player in enumerate(game["players"], 1):
+        lines.append(f"{number}. {mention(player)}")
+
+    return "\n".join(lines)
+
+
+async def is_manager(context, chat_id, user_id, game):
+    if user_id in (OWNER_ID, game["owner_id"]):
+        return True
+
+    try:
+        member = await context.bot.get_chat_member(
+            chat_id,
+            user_id,
+        )
+
+        return member.status in ("administrator", "creator")
+
+    except Exception:
+        return False
+
+
+def next_player(game):
+    players = game["players"]
+
+    if not players:
+        return None
+
+    total = len(players)
+
+    for offset in range(total):
+        index = (game["turn"] + offset) % total
+        player = players[index]
+
+        if player_progress(game, player.id) < game["question_count"]:
+            game["turn"] = index
+            return player
+
+    return None
+
+
+async def finish_game(chat_id, context):
+    game = GAMES.pop(chat_id, None)
+
+    if not game:
+        return
+
+    lines = [
+        "🏁 <b>بازی حقیقت و جرأت PULSE تمام شد!</b>",
+        "",
+        f"حالت بازی: {MODE_NAMES[game['mode']]}",
+        f"سؤال برای هر بازیکن: {game['question_count']}",
+        f"تعداد بازیکنان: {len(game['players'])}",
+        "",
+        "<b>گزارش بازیکنان:</b>",
+    ]
+
+    for player in game["players"]:
+        completed = player_progress(game, player.id)
+
+        lines.append(
+            f"• {mention(player)} : "
+            f"{completed} از {game['question_count']} سؤال"
+        )
+
+    await context.bot.send_message(
+        chat_id,
+        "\n".join(lines),
+        parse_mode="HTML",
+    )
 
 
 async def show_turn(chat_id, context):
     game = get_game(chat_id)
-    if not game:
+
+    if not game or not game["started"]:
         return
 
-    if game["completed"] >= game["question_count"]:
-        GAMES.pop(chat_id, None)
-        await context.bot.send_message(
-            chat_id,
-            "🏁 بازی حقیقت و جرأت به پایان رسید!\n"
-            "ممنون از شرکت همه بازیکنان 🌟",
-        )
+    player = next_player(game)
+
+    if player is None:
+        await finish_game(chat_id, context)
         return
 
-    if not game["players"]:
-        GAMES.pop(chat_id, None)
-        await context.bot.send_message(chat_id, "بازی به دلیل نبود بازیکن پایان یافت.")
-        return
-
-    index = game["turn"] % len(game["players"])
-    user = game["players"][index]
-    game["current_user"] = user.id
+    game["current_user"] = player.id
     game["current_type"] = None
     game["current_question"] = None
 
+    number = player_progress(game, player.id) + 1
+
     await context.bot.send_message(
         chat_id,
-        f"🎯 نوبت {mention(user)} است!\n"
-        f"سؤال {game['completed'] + 1} از {game['question_count']}\n\n"
-        "یکی از گزینه‌های حقیقت یا جرأت را انتخاب کن:",
-        reply_markup=turn_keyboard(),
+        f"🎯 نوبت {mention(player)} است!\n\n"
+        f"سؤال {number} از {game['question_count']}\n"
+        f"حالت: {MODE_NAMES[game['mode']]}\n\n"
+        "یکی از گزینه‌های حقیقت یا جرأت را انتخاب کن.",
+        reply_markup=turn_keyboard(chat_id),
         parse_mode="HTML",
     )
+
+
+async def send_question(chat_id, player, game, context):
+    question_type = game["current_type"]
+    question = html.escape(game["current_question"])
+
+    label = (
+        "💬 حقیقت"
+        if question_type == "truth"
+        else "🔥 جرأت"
+    )
+
+    message = (
+        f"{label}\n\n"
+        f"بازیکن: {mention(player)}\n\n"
+        f"❓ {question}"
+    )
+
+    if game["delivery"] == "private":
+        try:
+            await context.bot.send_message(
+                chat_id=player.id,
+                text=message,
+                reply_markup=question_keyboard(chat_id),
+                parse_mode="HTML",
+            )
+
+            await context.bot.send_message(
+                chat_id,
+                f"📩 سؤال برای {mention(player)} خصوصی ارسال شد.",
+                parse_mode="HTML",
+            )
+
+        except Exception:
+            await context.bot.send_message(
+                chat_id,
+                f"⚠️ ارسال پیام خصوصی به {mention(player)} ممکن نشد.\n"
+                "این بازیکن باید ابتدا ربات را در خصوصی باز کند "
+                "و دستور /start را بفرستد.",
+                parse_mode="HTML",
+            )
+
+    else:
+        await context.bot.send_message(
+            chat_id,
+            message,
+            reply_markup=question_keyboard(chat_id),
+            parse_mode="HTML",
+        )
+
+
+async def advance_turn(chat_id, context, skipped=False):
+    game = get_game(chat_id)
+
+    if not game:
+        return
+
+    current_id = game["current_user"]
+
+    if current_id is None:
+        return
+
+    current_player = get_player(game, current_id)
+
+    if current_player is None:
+        return
+
+    game["progress"][current_id] = (
+        player_progress(game, current_id) + 1
+    )
+
+    current_index = game["players"].index(current_player)
+
+    game["turn"] = (
+        current_index + 1
+    ) % len(game["players"])
+
+    game["current_user"] = None
+    game["current_type"] = None
+    game["current_question"] = None
+
+    message = (
+        "⏭ نوبت رد شد."
+        if skipped
+        else "✅ پاسخ ثبت شد."
+    )
+
+    await context.bot.send_message(chat_id, message)
+
+    await show_turn(chat_id, context)
 
 
 async def start_game(update, context):
     chat = update.effective_chat
     user = update.effective_user
 
-    if chat.type == "private":
-        await update.message.reply_text("این بازی فقط در گروه قابل اجراست.")
+    if chat.type == ChatType.PRIVATE:
+        await update.message.reply_text(
+            "این بازی فقط داخل گروه قابل اجراست."
+        )
         return
 
-    if chat.id in GAMES:
-        await update.message.reply_text("در این گروه یک بازی در حال اجراست.")
+    if chat.id in GAMES or chat.id in SETUPS:
+        await update.message.reply_text(
+            "در این گروه یک بازی یا پنل ساخت بازی فعال است."
+        )
         return
 
-    mode = "mixed"
-    count = 10
-
-    if context.args:
-        if context.args[0] in QUESTIONS:
-            mode = context.args[0]
-        if len(context.args) > 1:
-            try:
-                count = int(context.args[1])
-            except ValueError:
-                pass
-
-    if count not in QUESTION_COUNTS:
-        count = 10
-
-    GAMES[chat.id] = {
+    SETUPS[chat.id] = {
         "owner_id": user.id,
-        "players": [user],
-        "mode": mode,
-        "question_count": count,
-        "completed": 0,
-        "turn": 0,
-        "current_user": None,
-        "current_type": None,
-        "current_question": None,
-        "used": {},
-        "started": False,
+        "mode": None,
+        "count": None,
     }
 
-    game = GAMES[chat.id]
-
     await update.message.reply_text(
-        "🎮 بازی حقیقت و جرأت PULSE ساخته شد!\n\n"
-        f"سازنده: {player_name(user)}\n"
-        f"حالت: {MODE_NAMES[mode]}\n"
-        f"تعداد سؤال: {count}\n\n"
-        "بازیکنان با دکمه زیر وارد بازی شوند.\n"
-        "حداقل دو بازیکن برای شروع لازم است.",
-        reply_markup=main_keyboard(),
+        "🎮 <b>بازی حقیقت و جرأت PULSE</b>\n\n"
+        "حالت سؤال‌ها را انتخاب کن:",
+        reply_markup=setup_keyboard(),
+        parse_mode="HTML",
     )
 
 
 async def game_callback(update, context):
     query = update.callback_query
-    await query.answer()
+    data = query.data.split(":")
+    action = data[1]
 
+    # شناسه گروه در دکمه‌های مربوط به نوبت و سؤال قرار دارد.
     chat_id = query.message.chat.id
+
+    if len(data) >= 3:
+        try:
+            chat_id = int(data[2])
+        except ValueError:
+            pass
+
     user = query.from_user
+
+    # لغو پنل تنظیمات
+    if action == "cancel_setup":
+        setup = SETUPS.get(chat_id)
+
+        if not setup:
+            await query.answer("پنل فعال نیست.", show_alert=True)
+            return
+
+        if user.id not in (setup["owner_id"], OWNER_ID):
+            await query.answer(
+                "فقط سازنده پنل می‌تواند آن را لغو کند.",
+                show_alert=True,
+            )
+            return
+
+        SETUPS.pop(chat_id, None)
+
+        await query.answer("پنل لغو شد.")
+        await query.message.edit_text("❌ پنل ساخت بازی لغو شد.")
+        return
+
+    # بازگشت در پنل تنظیمات
+    if action == "back_mode":
+        await query.answer()
+        await query.message.edit_text(
+            "حالت سؤال‌ها را انتخاب کن:",
+            reply_markup=setup_keyboard(),
+        )
+        return
+
+    if action == "back_count":
+        await query.answer()
+        await query.message.edit_text(
+            "تعداد سؤال برای هر بازیکن را انتخاب کن:",
+            reply_markup=count_keyboard(),
+        )
+        return
+
+    # انتخاب حالت، تعداد سؤال و روش ارسال
+    if action in ("mode", "count", "delivery"):
+        setup = SETUPS.get(chat_id)
+
+        if not setup:
+            await query.answer(
+                "این پنل دیگر فعال نیست.",
+                show_alert=True,
+            )
+            return
+
+        if user.id not in (setup["owner_id"], OWNER_ID):
+            await query.answer(
+                "فقط سازنده پنل می‌تواند تنظیمات را تغییر دهد.",
+                show_alert=True,
+            )
+            return
+
+        if action == "mode":
+            mode = data[2]
+
+            if mode not in QUESTIONS:
+                await query.answer(
+                    "حالت انتخابی معتبر نیست.",
+                    show_alert=True,
+                )
+                return
+
+            setup["mode"] = mode
+
+            await query.answer()
+            await query.message.edit_text(
+                "تعداد سؤال برای هر بازیکن را انتخاب کن:",
+                reply_markup=count_keyboard(),
+            )
+            return
+
+        if action == "count":
+            try:
+                count = int(data[2])
+            except ValueError:
+                await query.answer(
+                    "تعداد نامعتبر است.",
+                    show_alert=True,
+                )
+                return
+
+            if count not in QUESTION_COUNTS:
+                await query.answer(
+                    "تعداد انتخابی معتبر نیست.",
+                    show_alert=True,
+                )
+                return
+
+            setup["count"] = count
+
+            await query.answer()
+            await query.message.edit_text(
+                "سؤال‌ها کجا ارسال شوند؟",
+                reply_markup=delivery_keyboard(),
+            )
+            return
+
+        if action == "delivery":
+            delivery = data[2]
+
+            if delivery not in ("private", "group"):
+                await query.answer(
+                    "روش ارسال نامعتبر است.",
+                    show_alert=True,
+                )
+                return
+
+            if not setup["mode"] or not setup["count"]:
+                await query.answer(
+                    "ابتدا تنظیمات بازی را کامل کن.",
+                    show_alert=True,
+                )
+                return
+
+            GAMES[chat_id] = {
+                "owner_id": setup["owner_id"],
+                "players": [user],
+                "mode": setup["mode"],
+                "question_count": setup["count"],
+                "delivery": delivery,
+                "progress": {user.id: 0},
+                "used": {},
+                "turn": 0,
+                "current_user": None,
+                "current_type": None,
+                "current_question": None,
+                "started": False,
+            }
+
+            SETUPS.pop(chat_id, None)
+
+            game = GAMES[chat_id]
+
+            await query.answer()
+            await query.message.edit_text(
+                "🎮 <b>بازی حقیقت و جرأت PULSE ساخته شد!</b>\n\n"
+                f"سازنده: {mention(user)}\n"
+                f"حالت: {MODE_NAMES[game['mode']]}\n"
+                f"سؤال برای هر بازیکن: {game['question_count']}\n"
+                f"روش ارسال: "
+                f"{'خصوصی' if delivery == 'private' else 'داخل گروه'}\n"
+                "حداکثر بازیکنان: ۱۰\n\n"
+                "برای ورود به بازی دکمه پیوستن را بزنید.\n"
+                "حداقل دو بازیکن برای شروع لازم است.",
+                reply_markup=lobby_keyboard(),
+                parse_mode="HTML",
+            )
+            return
+
     game = get_game(chat_id)
 
     if not game:
-        await query.message.reply_text("این بازی دیگر فعال نیست.")
+        await query.answer(
+            "این بازی دیگر فعال نیست.",
+            show_alert=True,
+        )
         return
 
-    action = query.data.split(":")[1]
-
+    # پیوستن
     if action == "join":
         if game["started"]:
-            await query.answer("بازی شروع شده است.", show_alert=True)
+            await query.answer(
+                "بازی شروع شده است.",
+                show_alert=True,
+            )
             return
 
-        if any(p.id == user.id for p in game["players"]):
-            await query.answer("شما قبلاً وارد بازی شده‌اید.", show_alert=True)
+        if get_player(game, user.id):
+            await query.answer(
+                "قبلاً وارد بازی شده‌ای.",
+                show_alert=True,
+            )
+            return
+
+        if len(game["players"]) >= MAX_PLAYERS:
+            await query.answer(
+                "ظرفیت بازی تکمیل است.",
+                show_alert=True,
+            )
             return
 
         game["players"].append(user)
+        game["progress"][user.id] = 0
+
+        await query.answer("به بازی پیوستی!")
+
         await query.message.reply_text(
             f"✅ {mention(user)} وارد بازی شد.\n\n"
-            f"بازیکنان:\n{roster_text(game)}",
+            f"<b>بازیکنان:</b>\n{roster_text(game)}",
             parse_mode="HTML",
         )
         return
 
-    if action == "cancel":
-        if not is_admin(user.id, game):
-            await query.answer("فقط سازنده بازی می‌تواند آن را لغو کند.", show_alert=True)
+    # لغو پیوستن
+    if action == "leave":
+        if game["started"]:
+            await query.answer(
+                "بازی شروع شده و امکان خروج از پنل وجود ندارد.",
+                show_alert=True,
+            )
             return
 
-        GAMES.pop(chat_id, None)
-        await query.message.reply_text("❌ بازی حقیقت و جرأت لغو شد.")
+        if user.id == game["owner_id"]:
+            await query.answer(
+                "سازنده باید بازی را لغو کند.",
+                show_alert=True,
+            )
+            return
+
+        player = get_player(game, user.id)
+
+        if not player:
+            await query.answer(
+                "شما عضو بازی نیستی.",
+                show_alert=True,
+            )
+            return
+
+        game["players"].remove(player)
+        game["progress"].pop(user.id, None)
+
+        await query.answer("از بازی خارج شدی.")
+
+        await query.message.reply_text(
+            f"➖ {mention(user)} از بازی خارج شد.\n\n"
+            f"<b>بازیکنان:</b>\n{roster_text(game)}",
+            parse_mode="HTML",
+        )
         return
 
-    if action == "start":
-        if not is_admin(user.id, game):
-            await query.answer("فقط سازنده بازی می‌تواند آن را شروع کند.", show_alert=True)
+    # شروع یا لغو بازی
+    if action in ("start", "cancel"):
+        allowed = await is_manager(
+            context,
+            chat_id,
+            user.id,
+            game,
+        )
+
+        if not allowed:
+            await query.answer(
+                "فقط سازنده، ادمین گروه یا مالک ربات اجازه دارد.",
+                show_alert=True,
+            )
+            return
+
+        if action == "cancel":
+            GAMES.pop(chat_id, None)
+
+            await query.answer("بازی لغو شد.")
+            await query.message.reply_text(
+                "❌ بازی حقیقت و جرأت لغو شد."
+            )
             return
 
         if game["started"]:
-            await query.answer("بازی قبلاً شروع شده است.", show_alert=True)
+            await query.answer(
+                "بازی قبلاً شروع شده است.",
+                show_alert=True,
+            )
             return
 
         if len(game["players"]) < 2:
-            await query.answer("برای شروع حداقل دو بازیکن لازم است.", show_alert=True)
+            await query.answer(
+                "برای شروع حداقل دو بازیکن لازم است.",
+                show_alert=True,
+            )
             return
 
         random.shuffle(game["players"])
         game["started"] = True
+        game["turn"] = 0
+
+        await query.answer("بازی شروع شد!")
         await query.message.reply_text("🚀 بازی شروع شد!")
+
         await show_turn(chat_id, context)
         return
 
     if not game["started"]:
-        await query.answer("ابتدا بازی باید شروع شود.", show_alert=True)
-        return
-
-    if user.id != game["current_user"]:
-        await query.answer("این نوبت متعلق به شما نیست.", show_alert=True)
-        return
-
-    if action in ("truth", "dare"):
-        question_type = action
-        used = player_used(game, user.id, question_type)
-        question = get_question(game["mode"], question_type, used)
-
-        game["current_type"] = question_type
-        game["current_question"] = question
-
-        label = "💬 حقیقت" if question_type == "truth" else "🔥 جرأت"
-
-        await query.message.reply_text(
-            f"{label}\n\n"
-            f"بازیکن: {mention(user)}\n\n"
-            f"❓ {question}",
-            reply_markup=question_keyboard(),
-            parse_mode="HTML",
+        await query.answer(
+            "ابتدا بازی را شروع کنید.",
+            show_alert=True,
         )
         return
 
-    if action == "change":
-        if not game["current_type"]:
-            await query.answer("اول حقیقت یا جرأت را انتخاب کن.", show_alert=True)
+    # کنترل مدیریتی نوبت
+    if action == "next":
+        allowed = await is_manager(
+            context,
+            chat_id,
+            user.id,
+            game,
+        )
+
+        if not allowed:
+            await query.answer(
+                "این گزینه فقط برای مدیران بازی است.",
+                show_alert=True,
+            )
             return
 
-        used = player_used(game, user.id, game["current_type"])
-        question = get_question(game["mode"], game["current_type"], used)
+        if game["current_user"] is None:
+            await query.answer(
+                "نوبت فعالی وجود ندارد.",
+                show_alert=True,
+            )
+            return
+
+        await query.answer("نوبت بعدی")
+        await advance_turn(chat_id, context, skipped=True)
+        return
+
+    # کنترل لغو بازی از صفحه نوبت
+    if action == "cancel":
+        allowed = await is_manager(
+            context,
+            chat_id,
+            user.id,
+            game,
+        )
+
+        if not allowed:
+            await query.answer(
+                "فقط مدیران بازی می‌توانند آن را لغو کنند.",
+                show_alert=True,
+            )
+            return
+
+        GAMES.pop(chat_id, None)
+
+        await query.answer("بازی لغو شد.")
+        await query.message.reply_text("❌ بازی لغو شد.")
+        return
+
+    # از اینجا به بعد فقط بازیکن نوبت اجازه دارد
+    if user.id != game["current_user"]:
+        await query.answer(
+            "این نوبت متعلق به شما نیست.",
+            show_alert=True,
+        )
+        return
+
+    # انتخاب حقیقت یا جرأت
+    if action in ("truth", "dare"):
+        question_type = action
+        key = (user.id, question_type)
+
+        if key not in game["used"]:
+            game["used"][key] = set()
+
+        question = get_question(
+            game["mode"],
+            question_type,
+            game["used"][key],
+        )
+
+               game["current_type"] = question_type
         game["current_question"] = question
 
-        await query.message.reply_text(
-            f"🔄 سؤال جدید:\n\n❓ {question}",
-            reply_markup=question_keyboard(),
+        await query.answer()
+        await send_question(
+            chat_id,
+            user,
+            game,
+            context,
+        )
+
+    # سؤال جدید
+    if action == "change":
+        if not game["current_type"]:
+            await query.answer(
+                "ابتدا حقیقت یا جرأت را انتخاب کن.",
+                show_alert=True,
+            )
+            return
+
+        key = (user.id, game["current_type"])
+
+        question = get_question(
+            game["mode"],
+            game["current_type"],
+            game["used"][key],
+        )
+
+        game["current_question"] = question
+
+        await query.answer("سؤال جدید")
+        await send_question(
+            chat_id,
+            user,
+            game,
+            context,
         )
         return
 
+    # ثبت پاسخ یا رد سؤال
     if action in ("done", "skip"):
-        game["completed"] += 1
-        game["turn"] += 1
-        await query.message.reply_text(
-            "✅ نوبت ثبت شد." if action == "done" else "⏭ نوبت رد شد."
+        if not game["current_question"]:
+            await query.answer(
+                "هنوز سؤالی انتخاب نشده است.",
+                show_alert=True,
+            )
+            return
+
+        await query.answer(
+            "ثبت شد." if action == "done" else "رد شد."
         )
-        await show_turn(chat_id, context)
+
+        await advance_turn(
+            chat_id,
+            context,
+            skipped=(action == "skip"),
+        )
         return
+
+    await query.answer(
+        "دستور ناشناخته است.",
+        show_alert=True,
+    )
 
 
 def register_handlers(application):
-    application.add_handler(CommandHandler("truthdare", start_game))
-    application.add_handler(CallbackQueryHandler(
-        game_callback,
-        pattern=r"^td:(join|start|cancel|truth|dare|change|done|skip)$",
-    ))
+    application.add_handler(
+        CommandHandler("truthdare", start_game)
+    )
+
+    application.add_handler(
+        CallbackQueryHandler(
+            game_callback,
+            pattern=r"^td:",
+        )
+                               )
