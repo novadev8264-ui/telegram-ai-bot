@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+edge-tts
+Telethon==1.45.0
+py-tgcalls[telethon]==3.0.1
