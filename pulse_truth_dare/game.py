@@ -1,3 +1,4 @@
+
 import asyncio
 import html
 import logging
@@ -272,33 +273,44 @@ async def show_turn(chat_id, context):
 
 
 async def send_question_audio(chat_id, question, context):
-    """Generate Persian speech and send it to the group; text is the fallback."""
+    """Generate Persian speech and play it in the group's voice chat."""
     audio_path = None
+
     try:
         import edge_tts
+        from .voice_client import play_in_voice_chat
 
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp_file:
+        with tempfile.NamedTemporaryFile(
+            suffix=".mp3",
+            delete=False,
+        ) as temp_file:
             audio_path = Path(temp_file.name)
 
         communicate = edge_tts.Communicate(question, TTS_VOICE)
         await communicate.save(str(audio_path))
 
-        with audio_path.open("rb") as audio_file:
-            await context.bot.send_audio(
-                chat_id=chat_id,
-                audio=audio_file,
-                title="سؤال حقیقت و جرأت PULSE",
-                caption="🔊 سؤال این دور",
-            )
+        await play_in_voice_chat(chat_id, str(audio_path))
+
+        playback_seconds = max(8, min(90, len(question) / 7))
+        await asyncio.sleep(playback_seconds)
+
+        logger.info(
+            "Voice question playback finished for chat %s",
+            chat_id,
+        )
+
     except Exception:
-        logger.exception("Could not generate or send Truth or Dare audio")
+        logger.exception(
+            "Could not play Truth or Dare question in voice chat"
+        )
         try:
             await context.bot.send_message(
                 chat_id=chat_id,
-                text="⚠️ پخش صوتی این سؤال ممکن نشد؛ متن سؤال ارسال شده است.",
+                text="⚠️ پخش سؤال در ویس‌چت انجام نشد. لطفاً لاگ Railway را بررسی کن.",
             )
         except Exception:
-            logger.exception("Could not send audio fallback notice")
+            logger.exception("Could not send voice fallback notice")
+
     finally:
         if audio_path is not None:
             try:
@@ -335,13 +347,15 @@ async def send_question(chat_id, player, game, context):
             )
 
         except Exception:
-            # سؤال خصوصی را در گروه به صورت متن منتشر نکن؛ فقط راهنمایی بده.
-            logger.exception("Could not send private question to user %s", player.id)
+            logger.exception(
+                "Could not send private question to user %s",
+                player.id,
+            )
             await context.bot.send_message(
                 chat_id,
                 f"⚠️ ارسال متن سؤال به پیام خصوصی {mention(player)} ممکن نشد.\n"
                 "بازیکن باید ابتدا ربات را در گفت‌وگوی خصوصی باز کند و /start بفرستد.\n"
-                "توجه: فایل صوتی سؤال طبق تنظیم بازی در گروه ارسال می‌شود.",
+                "توجه: صدای سؤال در ویس‌چت گروه پخش می‌شود.",
                 parse_mode="HTML",
             )
     else:
@@ -352,7 +366,7 @@ async def send_question(chat_id, player, game, context):
             parse_mode="HTML",
         )
 
-    # صدای سؤال همیشه در گروه ارسال می‌شود، حتی اگر متن خصوصی باشد.
+    # صدای سؤال همیشه در ویس‌چت گروه پخش می‌شود.
     await send_question_audio(chat_id, game["current_question"], context)
 
 
@@ -416,13 +430,14 @@ async def start_game(update, context):
         "count": None,
     }
 
-    
     await update.message.reply_text(
         "🎮 <b>بازی حقیقت و جرأت PULSE</b>\n\n"
         "حالت سؤال‌ها را انتخاب کن:",
         reply_markup=setup_keyboard(),
         parse_mode="HTML",
-        )
+    )
+
+
 async def game_callback(update, context):
     query = update.callback_query
 
@@ -436,25 +451,30 @@ async def game_callback(update, context):
 
     action = data[1]
 
-    # دکمه‌های تنظیمات (mode/count/delivery) مقدار انتخابی را در data[2]
-    # دارند، نه شناسه گروه. فقط دکمه‌های داخل جریان بازی شناسه گروه دارند.
     chat_id = query.message.chat.id
     actions_with_group_id = {
         "truth", "dare", "change", "done", "skip", "next", "cancel"
     }
+
     if action in actions_with_group_id:
         if len(data) < 3:
-            await query.answer("شناسه گروه در این دکمه وجود ندارد.", show_alert=True)
+            await query.answer(
+                "شناسه گروه در این دکمه وجود ندارد.",
+                show_alert=True,
+            )
             return
+
         try:
             chat_id = int(data[2])
         except (TypeError, ValueError):
-            await query.answer("شناسه گروه نامعتبر است.", show_alert=True)
+            await query.answer(
+                "شناسه گروه نامعتبر است.",
+                show_alert=True,
+            )
             return
 
     user = query.from_user
 
-    # لغو پنل تنظیمات
     if action == "cancel_setup":
         setup = SETUPS.get(chat_id)
 
@@ -474,7 +494,6 @@ async def game_callback(update, context):
         await query.message.edit_text("❌ پنل ساخت بازی لغو شد.")
         return
 
-    # بازگشت به انتخاب حالت
     if action == "back_mode":
         setup = SETUPS.get(chat_id)
 
@@ -492,7 +511,6 @@ async def game_callback(update, context):
         )
         return
 
-    # بازگشت به انتخاب تعداد
     if action == "back_count":
         setup = SETUPS.get(chat_id)
 
@@ -510,7 +528,6 @@ async def game_callback(update, context):
         )
         return
 
-    # انتخاب حالت، تعداد سؤال و روش ارسال
     if action in ("mode", "count", "delivery"):
         setup = SETUPS.get(chat_id)
 
@@ -638,7 +655,6 @@ async def game_callback(update, context):
         )
         return
 
-    # پیوستن به بازی
     if action == "join":
         if game["started"]:
             await query.answer(
@@ -672,7 +688,6 @@ async def game_callback(update, context):
         )
         return
 
-    # لغو پیوستن
     if action == "leave":
         if game["started"]:
             await query.answer(
@@ -708,7 +723,6 @@ async def game_callback(update, context):
         )
         return
 
-    # شروع بازی
     if action == "start":
         allowed = await is_manager(
             context,
@@ -724,7 +738,6 @@ async def game_callback(update, context):
             )
             return
 
-        
         if game["started"]:
             await query.answer(
                 "بازی قبلاً شروع شده است.",
@@ -748,7 +761,6 @@ async def game_callback(update, context):
         await show_turn(chat_id, context)
         return
 
-    # لغو بازی
     if action == "cancel":
         allowed = await is_manager(
             context,
@@ -779,7 +791,6 @@ async def game_callback(update, context):
         )
         return
 
-    # رفتن به بازیکن بعدی توسط مدیر
     if action == "next":
         allowed = await is_manager(
             context,
@@ -810,7 +821,6 @@ async def game_callback(update, context):
         )
         return
 
-    # از اینجا فقط بازیکن نوبت‌دار اجازه دارد
     if user.id != game["current_user"]:
         await query.answer(
             "این نوبت متعلق به شما نیست.",
@@ -827,7 +837,6 @@ async def game_callback(update, context):
         )
         return
 
-    # انتخاب حقیقت یا جرأت
     if action in ("truth", "dare"):
         question_type = action
         key = (user.id, question_type)
@@ -853,7 +862,6 @@ async def game_callback(update, context):
         )
         return
 
-    # دریافت سؤال جدید
     if action == "change":
         if not game["current_type"]:
             await query.answer(
@@ -881,7 +889,6 @@ async def game_callback(update, context):
         )
         return
 
-    # ثبت پاسخ یا رد سؤال
     if action in ("done", "skip"):
         if not game["current_question"]:
             await query.answer(
@@ -918,4 +925,4 @@ def register_handlers(application):
             pattern=r"^td:",
         )
     )
-
+    
