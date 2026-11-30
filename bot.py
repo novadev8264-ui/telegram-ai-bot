@@ -27,10 +27,12 @@ from pulse_cat_mouse import (
 from rock_paper_scissors import register_rps_handlers
 from fast_reaction import register_fast_reaction_handlers
 
-# بازی حقیقت یا جرئت
 from pulse_truth_dare import register_handlers
 from pulse_truth_dare.game import start_game
-
+from pulse_truth_dare.voice_client import (
+    start_voice_client,
+    stop_voice_client,
+)
 
 OWNER_ID = 7361198009
 TOKEN = os.getenv("BOT_TOKEN")
@@ -241,40 +243,32 @@ async def help_command(
 ):
     text = (
         "🎮 <b>راهنمای بازی‌های PULSE</b>\n\n"
-
         "🎯 بازی حدس عدد:\n"
         "بازی حدس عدد\n"
         "/guessnumber\n\n"
-
         "⭕ بازی دوز:\n"
         "بازی دوز\n"
         "/tictactoe\n\n"
-
         "🌙 بازی مافیا:\n"
         "بازی مافیا\n"
         "/mafia\n\n"
-
         "🐭 بازی موش و گربه:\n"
         "بازی موش و گربه یا /mousegame\n"
         "/mousemap برای نمایش نقشه\n"
         "/mousestatus برای وضعیت بازیکنان\n"
         "/mouseend برای پایان بازی\n\n"
-
         "🪨📄✂️ بازی سنگ، کاغذ، قیچی:\n"
         "سنگ کاغذ قیچی\n"
         "سنگ کاغذ\n"
         "/rps\n\n"
-
         "⚡ بازی سرعت عمل:\n"
         "سرعت عمل\n"
         "/fast\n\n"
-
         "🎲 بازی حقیقت یا جرئت:\n"
         "حقیقت یا جرئت\n"
         "/truthdare\n\n"
         "حالت‌ها: ordinary، positive، negative، mixed\n"
         "تعداد سؤال‌ها: 5، 10، 15، 20\n\n"
-
         "برای مدیریت ربات، مالک می‌تواند از دستور /owner استفاده کند."
     )
 
@@ -292,12 +286,33 @@ async def cat_mouse_text_entry(
     await mousegame_command(update, context)
 
 
-# شروع بازی حقیقت یا جرئت با عبارت فارسی
 async def truth_dare_text_entry(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
     await start_game(update, context)
+
+
+async def post_init(application: Application):
+    logger.info("Starting PULSE voice account...")
+
+    try:
+        await start_voice_client()
+        application.bot_data["voice_ready"] = True
+        logger.info("PULSE voice account is ready.")
+
+    except Exception:
+        application.bot_data["voice_ready"] = False
+        logger.exception("Could not start PULSE voice account.")
+
+
+async def post_shutdown(application: Application):
+    logger.info("Stopping PULSE voice account...")
+
+    try:
+        await stop_voice_client()
+    except Exception:
+        logger.exception("Error while stopping PULSE voice account.")
 
 
 def main():
@@ -316,17 +331,18 @@ def main():
         Application.builder()
         .token(TOKEN)
         .concurrent_updates(1)
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
         .build()
     )
 
     application.bot_data["games_enabled"] = True
+    application.bot_data["voice_ready"] = False
 
-    # دستورات اصلی
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("owner", owner_command))
 
-    # محافظ خاموش بودن بازی‌ها
     application.add_handler(
         MessageHandler(filters.TEXT, game_message_guard),
         group=-1,
@@ -337,7 +353,6 @@ def main():
         group=-1,
     )
 
-    # پنل مدیریت
     application.add_handler(
         CallbackQueryHandler(
             toggle_games,
@@ -345,22 +360,14 @@ def main():
         )
     )
 
-    # بازی‌های قبلی؛ بدون تغییر
     register_guess_number_handlers(application)
     register_tictactoe_handlers(application)
     register_mafia_handlers(application)
     register_cat_mouse_handlers(application)
-
-    # بازی سنگ، کاغذ، قیچی
     register_rps_handlers(application)
-
-    # بازی سرعت عمل
     register_fast_reaction_handlers(application)
-
-    # بازی حقیقت یا جرئت
     register_handlers(application)
 
-    # عبارت فارسی بازی حقیقت یا جرئت
     application.add_handler(
         MessageHandler(
             filters.Regex(
@@ -370,7 +377,6 @@ def main():
         )
     )
 
-    # عبارت فارسی بازی موش و گربه
     application.add_handler(
         MessageHandler(
             filters.Regex(r"^\s*بازی موش و گربه\s*$"),
@@ -386,5 +392,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-
     
