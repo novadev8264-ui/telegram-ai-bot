@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import os
+from pathlib import Path
 
 from telethon import TelegramClient
 from telethon.sessions import StringSession
@@ -11,70 +12,68 @@ logger = logging.getLogger("PULSE.voice")
 
 _client = None
 _calls = None
-_lock = asyncio.Lock()
-_started = False
+_start_lock = asyncio.Lock()
+_play_lock = asyncio.Lock()
 
 
 async def start_voice_client():
-    """Start the PULSE user account and Telegram calls client."""
-    global _client, _calls, _started
+    global _client, _calls
 
-    async with _lock:
-        if _started:
+    async with _start_lock:
+        if _client is not None and _calls is not None:
             return
 
         api_id = os.getenv("API_ID")
         api_hash = os.getenv("API_HASH")
         session = os.getenv("PULSE_SESSION")
 
-        if not all((api_id, api_hash, session)):
+        if not api_id or not api_hash or not session:
             raise RuntimeError(
-                "API_ID, API_HASH and PULSE_SESSION must be set"
+                "Missing API_ID, API_HASH or PULSE_SESSION"
             )
 
-        _client = TelegramClient(
+        client = TelegramClient(
             StringSession(session),
             int(api_id),
             api_hash,
         )
 
-        await _client.start()
+        await client.start()
 
-        _calls = PyTgCalls(_client)
-        await _calls.start()
+        calls = PyTgCalls(client)
+        await calls.start()
 
-        _started = True
-        logger.info("PULSE voice account started")
+        _client = client
+        _calls = calls
+
+        logger.info("PULSE voice account connected")
 
 
 async def play_in_voice_chat(chat_id: int, audio_path: str):
-    """Play an audio file in the group's active voice chat."""
-    if not _started or _calls is None:
-        raise RuntimeError("PULSE voice client is not started")
+    if _calls is None:
+        raise RuntimeError("PULSE voice client is not running")
 
-    await _calls.play(chat_id, audio_path)
+    path = Path(audio_path)
+
+    if not path.is_file():
+        raise FileNotFoundError(f"Audio file not found: {path}")
+
+    async with _play_lock:
+        logger.info("Playing voice audio in chat %s", chat_id)
+        await _calls.play(int(chat_id), str(path))
 
 
 async def stop_voice_client():
-    """Stop the voice client cleanly."""
-    global _client, _calls, _started
+    global _client, _calls
 
-    async with _lock:
+    async with _start_lock:
         if _calls is not None:
-            try:
-                await _calls.stop()
-            except Exception:
-                logger.exception("Error stopping PyTgCalls")
+            await _calls.stop()
+            _calls = None
 
         if _client is not None:
-            try:
-                await _client.disconnect()
-            except Exception:
-                logger.exception("Error disconnecting Telegram client")
+            await _client.disconnect()
+            _client = None
 
-        _calls = None
-        _client = None
-        _started = False
-
-        logger.info("PULSE voice account stopped")
-                
+        logger.info("PULSE voice account disconnected")
+        
