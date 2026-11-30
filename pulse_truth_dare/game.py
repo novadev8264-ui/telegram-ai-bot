@@ -1,6 +1,9 @@
 import html
+import logging
 import os
 import random
+import tempfile
+from pathlib import Path
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ChatType
@@ -23,6 +26,8 @@ MODE_NAMES = {
 
 GAMES = {}
 SETUPS = {}
+logger = logging.getLogger("PULSE.truth_dare")
+TTS_VOICE = os.getenv("TTS_VOICE", "fa-IR-DilaraNeural")
 
 
 def player_name(user):
@@ -265,6 +270,42 @@ async def show_turn(chat_id, context):
     )
 
 
+async def send_question_audio(chat_id, question, context):
+    """Generate Persian speech and send it to the group; text is the fallback."""
+    audio_path = None
+    try:
+        import edge_tts
+
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp_file:
+            audio_path = Path(temp_file.name)
+
+        communicate = edge_tts.Communicate(question, TTS_VOICE)
+        await communicate.save(str(audio_path))
+
+        with audio_path.open("rb") as audio_file:
+            await context.bot.send_audio(
+                chat_id=chat_id,
+                audio=audio_file,
+                title="سؤال حقیقت و جرأت PULSE",
+                caption="🔊 سؤال این دور",
+            )
+    except Exception:
+        logger.exception("Could not generate or send Truth or Dare audio")
+        try:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="⚠️ پخش صوتی این سؤال ممکن نشد؛ متن سؤال ارسال شده است.",
+            )
+        except Exception:
+            logger.exception("Could not send audio fallback notice")
+    finally:
+        if audio_path is not None:
+            try:
+                audio_path.unlink(missing_ok=True)
+            except OSError:
+                logger.exception("Could not remove temporary TTS file")
+
+
 async def send_question(chat_id, player, game, context):
     question_type = game["current_type"]
     question = html.escape(game["current_question"])
@@ -309,6 +350,9 @@ async def send_question(chat_id, player, game, context):
             reply_markup=question_keyboard(chat_id),
             parse_mode="HTML",
         )
+
+    # صدای سؤال همیشه در گروه ارسال می‌شود، حتی اگر متن خصوصی باشد.
+    await send_question_audio(chat_id, game["current_question"], context)
 
 
 async def advance_turn(chat_id, context, skipped=False):
@@ -378,7 +422,7 @@ async def start_game(update, context):
         reply_markup=setup_keyboard(),
         parse_mode="HTML",
         )
-    async def game_callback(update, context):
+async def game_callback(update, context):
     query = update.callback_query
 
     if not query or not query.message:
@@ -694,7 +738,7 @@ async def start_game(update, context):
         await show_turn(chat_id, context)
         return
 
-    # لغو بازی
+       # لغو بازی
     if action == "cancel":
         allowed = await is_manager(
             context,
@@ -863,4 +907,5 @@ def register_handlers(application):
             game_callback,
             pattern=r"^td:",
         )
-)
+    )
+    
