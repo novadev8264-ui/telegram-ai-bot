@@ -1,1 +1,2 @@
 python-telegram-bot==22.5
+edge-tts>=7.0.0,<9.0.0
