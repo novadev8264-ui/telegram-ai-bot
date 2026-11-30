@@ -1,4 +1,3 @@
-
 import os
 import re
 import logging
@@ -29,10 +28,6 @@ from fast_reaction import register_fast_reaction_handlers
 
 from pulse_truth_dare import register_handlers
 from pulse_truth_dare.game import start_game
-from pulse_truth_dare.voice_client import (
-    start_voice_client,
-    stop_voice_client,
-)
 
 OWNER_ID = 7361198009
 TOKEN = os.getenv("BOT_TOKEN")
@@ -293,28 +288,6 @@ async def truth_dare_text_entry(
     await start_game(update, context)
 
 
-async def post_init(application: Application):
-    logger.info("Starting PULSE voice account...")
-
-    try:
-        await start_voice_client()
-        application.bot_data["voice_ready"] = True
-        logger.info("PULSE voice account is ready.")
-
-    except Exception:
-        application.bot_data["voice_ready"] = False
-        logger.exception("Could not start PULSE voice account.")
-
-
-async def post_shutdown(application: Application):
-    logger.info("Stopping PULSE voice account...")
-
-    try:
-        await stop_voice_client()
-    except Exception:
-        logger.exception("Error while stopping PULSE voice account.")
-
-
 def main():
     if not TOKEN:
         raise RuntimeError("BOT_TOKEN تنظیم نشده است.")
@@ -331,13 +304,10 @@ def main():
         Application.builder()
         .token(TOKEN)
         .concurrent_updates(1)
-        .post_init(post_init)
-        .post_shutdown(post_shutdown)
         .build()
     )
 
     application.bot_data["games_enabled"] = True
-    application.bot_data["voice_ready"] = False
 
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
