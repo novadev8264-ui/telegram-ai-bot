@@ -7,6 +7,7 @@ from pathlib import Path
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 from pytgcalls import PyTgCalls
+from pytgcalls.types import MediaStream
 
 logger = logging.getLogger("PULSE.voice")
 
@@ -29,7 +30,7 @@ async def start_voice_client():
 
         if not api_id or not api_hash or not session:
             raise RuntimeError(
-                "Missing API_ID, API_HASH or PULSE_SESSION"
+                "API_ID, API_HASH and PULSE_SESSION must be set"
             )
 
         client = TelegramClient(
@@ -59,8 +60,15 @@ async def play_in_voice_chat(chat_id: int, audio_path: str):
         raise FileNotFoundError(f"Audio file not found: {path}")
 
     async with _play_lock:
-        logger.info("Playing voice audio in chat %s", chat_id)
-        await _calls.play(int(chat_id), str(path))
+        await _calls.play(
+            int(chat_id),
+            MediaStream(
+                str(path),
+                video_flags=MediaStream.Flags.IGNORE,
+            ),
+        )
+
+        logger.info("Voice playback started in chat %s", chat_id)
 
 
 async def stop_voice_client():
