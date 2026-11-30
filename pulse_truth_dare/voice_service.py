@@ -1,42 +1,80 @@
+
+import asyncio
+import logging
 import os
 
-from fastapi import FastAPI, Header, HTTPException
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+from pytgcalls import PyTgCalls
 
-app = FastAPI(title="PULSE Voice Service")
+logger = logging.getLogger("PULSE.voice")
 
-VOICE_API_KEY = os.getenv("VOICE_API_KEY")
+_client = None
+_calls = None
+_lock = asyncio.Lock()
+_started = False
 
 
-def check_key(key):
-    if not VOICE_API_KEY or key != VOICE_API_KEY:
-        raise HTTPException(
-            status_code=401,
-            detail="Unauthorized"
+async def start_voice_client():
+    """Start the PULSE user account and Telegram calls client."""
+    global _client, _calls, _started
+
+    async with _lock:
+        if _started:
+            return
+
+        api_id = os.getenv("API_ID")
+        api_hash = os.getenv("API_HASH")
+        session = os.getenv("PULSE_SESSION")
+
+        if not all((api_id, api_hash, session)):
+            raise RuntimeError(
+                "API_ID, API_HASH and PULSE_SESSION must be set"
+            )
+
+        _client = TelegramClient(
+            StringSession(session),
+            int(api_id),
+            api_hash,
         )
 
+        await _client.start()
 
-@app.get("/health")
-async def health():
-    return {
-        "status": "ok",
-        "service": "PULSE Voice"
-    }
+        _calls = PyTgCalls(_client)
+        await _calls.start()
+
+        _started = True
+        logger.info("PULSE voice account started")
 
 
-@app.post("/speak")
-async def speak(
-    text: str,
-    x_api_key: str = Header(default="")
-):
-    check_key(x_api_key)
+async def play_in_voice_chat(chat_id: int, audio_path: str):
+    """Play an audio file in the group's active voice chat."""
+    if not _started or _calls is None:
+        raise RuntimeError("PULSE voice client is not started")
 
-    if not text.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Text is empty"
-        )
+    await _calls.play(chat_id, audio_path)
 
-    return {
-        "status": "accepted",
-        "message": "TTS playback is not configured yet"
-    }
+
+async def stop_voice_client():
+    """Stop the voice client cleanly."""
+    global _client, _calls, _started
+
+    async with _lock:
+        if _calls is not None:
+            try:
+                await _calls.stop()
+            except Exception:
+                logger.exception("Error stopping PyTgCalls")
+
+        if _client is not None:
+            try:
+                await _client.disconnect()
+            except Exception:
+                logger.exception("Error disconnecting Telegram client")
+
+        _calls = None
+        _client = None
+        _started = False
+
+        logger.info("PULSE voice account stopped")
+                
