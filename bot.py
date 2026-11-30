@@ -315,7 +315,7 @@ def main():
     application = (
         Application.builder()
         .token(TOKEN)
-        .concurrent_updates(4)
+        .concurrent_updates(1)
         .build()
     )
 
@@ -386,4 +386,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
     
