@@ -1,0 +1,129 @@
+import asyncio
+import hmac
+import logging
+import os
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import edge_tts
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+from pytgcalls import PyTgCalls
+from pytgcalls.types import MediaStream
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("PULSE.VOICE")
+
+telegram_client = None
+voice_calls = None
+startup_lock = asyncio.Lock()
+play_lock = asyncio.Lock()
+
+
+class PlayRequest(BaseModel):
+    chat_id: int
+    text: str = Field(min_length=1, max_length=1500)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global telegram_client, voice_calls
+
+    api_id = os.getenv("API_ID", "").strip()
+    api_hash = os.getenv("API_HASH", "").strip()
+    session = os.getenv("PULSE_SESSION", "").strip()
+
+    if not api_id or not api_hash or not session:
+        raise RuntimeError("Telegram credentials are missing")
+
+    client = TelegramClient(StringSession(session), int(api_id), api_hash)
+    await client.start()
+
+    if not await client.is_user_authorized():
+        await client.disconnect()
+        raise RuntimeError("PULSE_SESSION is not authorized")
+
+    calls = PyTgCalls(client)
+    await calls.start()
+
+    telegram_client = client
+    voice_calls = calls
+
+    me = await client.get_me()
+    logger.info("PULSE VOICE connected: %s", me.id)
+
+    yield
+
+    await calls.stop()
+    await client.disconnect()
+
+
+app = FastAPI(title="PULSE VOICE", lifespan=lifespan)
+
+
+def verify_key(received):
+    expected = os.getenv("VOICE_API_KEY", "").strip()
+
+    if not expected:
+        raise HTTPException(status_code=503, detail="API key not configured")
+
+    if received is None or not hmac.compare_digest(received, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+@app.get("/health")
+async def health():
+    return {
+        "status": "ok" if voice_calls else "starting",
+        "voice_connected": voice_calls is not None,
+    }
+
+
+@app.post("/play")
+async def play_audio(
+    request: PlayRequest,
+    x_voice_key: str | None = Header(default=None),
+):
+    verify_key(x_voice_key)
+
+    if voice_calls is None:
+        raise HTTPException(status_code=503, detail="Voice account is not connected")
+
+    audio_path = None
+
+    async with play_lock:
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp:
+                audio_path = Path(temp.name)
+
+            speech = edge_tts.Communicate(
+                request.text,
+                os.getenv("TTS_VOICE", "fa-IR-DilaraNeural"),
+            )
+            await speech.save(str(audio_path))
+
+            await voice_calls.play(
+                int(request.chat_id),
+                MediaStream(
+                    str(audio_path),
+                    video_flags=MediaStream.Flags.IGNORE,
+                ),
+            )
+
+            await asyncio.sleep(max(8, min(120, len(request.text) / 4.5)))
+
+            return {"ok": True, "message": "Playback started"}
+
+        except Exception as exc:
+            logger.exception("Playback failed")
+            raise HTTPException(
+                status_code=502,
+                detail=f"Playback failed: {type(exc).__name__}",
+            )
+
+        finally:
+            if audio_path:
+                audio_path.unlink(missing_ok=True)
