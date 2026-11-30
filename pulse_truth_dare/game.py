@@ -334,13 +334,13 @@ async def send_question(chat_id, player, game, context):
             )
 
         except Exception:
+            # سؤال خصوصی را در گروه به صورت متن منتشر نکن؛ فقط راهنمایی بده.
+            logger.exception("Could not send private question to user %s", player.id)
             await context.bot.send_message(
                 chat_id,
-                f"⚠️ ارسال خصوصی برای {mention(player)} ممکن نشد.\n"
-                "بازیکن باید ابتدا ربات را در خصوصی باز کند "
-                "و دستور /start را بفرستد.\n\n"
-                f"{message}",
-                reply_markup=question_keyboard(chat_id),
+                f"⚠️ ارسال متن سؤال به پیام خصوصی {mention(player)} ممکن نشد.\n"
+                "بازیکن باید ابتدا ربات را در گفت‌وگوی خصوصی باز کند و /start بفرستد.\n"
+                "توجه: فایل صوتی سؤال طبق تنظیم بازی در گروه ارسال می‌شود.",
                 parse_mode="HTML",
             )
     else:
@@ -429,19 +429,27 @@ async def game_callback(update, context):
         return
 
     data = query.data.split(":")
-    if len(data) < 2:
+    if len(data) < 2 or data[0] != "td":
         await query.answer("درخواست نامعتبر است.", show_alert=True)
         return
 
     action = data[1]
-    chat_id = query.message.chat.id
 
-    # دکمه‌های سؤال خصوصی، شناسه گروه را داخل callback دارند.
-    if len(data) >= 3:
+    # دکمه‌های تنظیمات (mode/count/delivery) مقدار انتخابی را در data[2]
+    # دارند، نه شناسه گروه. فقط دکمه‌های داخل جریان بازی شناسه گروه دارند.
+    chat_id = query.message.chat.id
+    actions_with_group_id = {
+        "truth", "dare", "change", "done", "skip", "next", "cancel"
+    }
+    if action in actions_with_group_id:
+        if len(data) < 3:
+            await query.answer("شناسه گروه در این دکمه وجود ندارد.", show_alert=True)
+            return
         try:
             chat_id = int(data[2])
-        except ValueError:
-            pass
+        except (TypeError, ValueError):
+            await query.answer("شناسه گروه نامعتبر است.", show_alert=True)
+            return
 
     user = query.from_user
 
@@ -715,6 +723,7 @@ async def game_callback(update, context):
             )
             return
 
+        
         if game["started"]:
             await query.answer(
                 "بازی قبلاً شروع شده است.",
@@ -738,7 +747,7 @@ async def game_callback(update, context):
         await show_turn(chat_id, context)
         return
 
-       # لغو بازی
+    # لغو بازی
     if action == "cancel":
         allowed = await is_manager(
             context,
@@ -908,4 +917,4 @@ def register_handlers(application):
             pattern=r"^td:",
         )
     )
-    
+
