@@ -1,3 +1,4 @@
+
 import asyncio
 import hmac
 import logging
@@ -19,7 +20,6 @@ logger = logging.getLogger("PULSE.VOICE")
 
 telegram_client = None
 voice_calls = None
-startup_lock = asyncio.Lock()
 play_lock = asyncio.Lock()
 
 
@@ -39,8 +39,13 @@ async def lifespan(app: FastAPI):
     if not api_id or not api_hash or not session:
         raise RuntimeError("Telegram credentials are missing")
 
-    client = TelegramClient(StringSession(session), int(api_id), api_hash)
-    await client.start()
+    client = TelegramClient(
+        StringSession(session),
+        int(api_id),
+        api_hash,
+    )
+
+    await client.connect()
 
     if not await client.is_user_authorized():
         await client.disconnect()
@@ -55,10 +60,13 @@ async def lifespan(app: FastAPI):
     me = await client.get_me()
     logger.info("PULSE VOICE connected: %s", me.id)
 
-    yield
-
-    await calls.stop()
-    await client.disconnect()
+    try:
+        yield
+    finally:
+        await calls.stop()
+        await client.disconnect()
+        telegram_client = None
+        voice_calls = None
 
 
 app = FastAPI(title="PULSE VOICE", lifespan=lifespan)
@@ -68,10 +76,16 @@ def verify_key(received):
     expected = os.getenv("VOICE_API_KEY", "").strip()
 
     if not expected:
-        raise HTTPException(status_code=503, detail="API key not configured")
+        raise HTTPException(
+            status_code=503,
+            detail="API key not configured",
+        )
 
     if received is None or not hmac.compare_digest(received, expected):
-        raise HTTPException(status_code=401, detail="Unauthorized")
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized",
+        )
 
 
 @app.get("/health")
@@ -90,19 +104,26 @@ async def play_audio(
     verify_key(x_voice_key)
 
     if voice_calls is None:
-        raise HTTPException(status_code=503, detail="Voice account is not connected")
+        raise HTTPException(
+            status_code=503,
+            detail="Voice account is not connected",
+        )
 
     audio_path = None
 
     async with play_lock:
         try:
-            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp:
+            with tempfile.NamedTemporaryFile(
+                suffix=".mp3",
+                delete=False,
+            ) as temp:
                 audio_path = Path(temp.name)
 
             speech = edge_tts.Communicate(
                 request.text,
                 os.getenv("TTS_VOICE", "fa-IR-DilaraNeural"),
             )
+
             await speech.save(str(audio_path))
 
             await voice_calls.play(
@@ -113,9 +134,14 @@ async def play_audio(
                 ),
             )
 
-            await asyncio.sleep(max(8, min(120, len(request.text) / 4.5)))
+            await asyncio.sleep(
+                max(8, min(120, len(request.text) / 4.5))
+            )
 
-            return {"ok": True, "message": "Playback started"}
+            return {
+                "ok": True,
+                "message": "Playback started",
+            }
 
         except Exception as exc:
             logger.exception("Playback failed")
@@ -127,3 +153,4 @@ async def play_audio(
         finally:
             if audio_path:
                 audio_path.unlink(missing_ok=True)
+    
