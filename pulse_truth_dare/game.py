@@ -291,7 +291,9 @@ async def send_question_audio(chat_id, question, context):
 
         await play_in_voice_chat(chat_id, str(audio_path))
 
-        playback_seconds = max(8, min(90, len(question) / 7))
+        # Give the voice stream enough time to finish before deleting its file.
+        # Persian speech duration is estimated conservatively from character count.
+        playback_seconds = max(10, min(120, len(question) / 4.5))
         await asyncio.sleep(playback_seconds)
 
         logger.info(
@@ -925,4 +927,4 @@ def register_handlers(application):
             pattern=r"^td:",
         )
     )
-    
+
