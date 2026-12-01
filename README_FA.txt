@@ -1,49 +1,38 @@
-PULSE - Truth or Dare
+PULSE SYNC TEST — TWO SEPARATE RAILWAY SERVICES
 
-ساختار پوشه:
+1) PULSE BOT service
+- Replace the repository-root bot.py with PULSE-BOT/bot.py.
+- Replace bot_cat_mouse.py with PULSE-BOT/bot_cat_mouse.py.
+- Keep the existing root requirements.txt (or use PULSE-BOT/requirements.txt).
+- Start command: python bot_cat_mouse.py
+- Variables:
+  BOT_TOKEN = existing bot token
+  VOICE_API_URL = public Railway URL of the PULSE ACCOUNT service, e.g. https://your-account-service.up.railway.app
+  VOICE_API_KEY = same long random secret as in PULSE ACCOUNT
 
-pulse_truth_dare/
-    __init__.py
-    game.py
-    questions.py
-    voice_service.py
-    create_session.py
-    requirements.txt
+2) PULSE ACCOUNT service
+- Set Railway Root Directory to /PULSE-VOICE if deploying from the same repository,
+  or put app.py and requirements.txt at the root of its own repository.
+- Start command: uvicorn app:app --host 0.0.0.0 --port $PORT
+- Variables:
+  API_ID
+  API_HASH
+  PULSE_SESSION
+  VOICE_API_KEY = exactly the same secret used by PULSE BOT
+  TTS_VOICE = optional; default fa-IR-DilaraNeural
 
-راه‌اندازی بازی:
+3) Test
+- Ensure both the PULSE bot and personal PULSE account are members of the same group.
+- Start a group voice chat.
+- Make sure the personal account is allowed to join the voice chat.
+- Send /pulsetest in the group.
+- The bot should reply in text; the personal account should speak the test sentence.
 
-۱. پوشه pulse_truth_dare را در ریشه پروژه قرار دهید.
-۲. فایل‌های داخل پوشه را ایجاد کنید.
-۳. وابستگی python-telegram-bot باید در requirements.txt اصلی پروژه موجود باشد.
-۴. هندلر بازی باید در bot.py ثبت شود.
-
-برای اتصال هندلر به bot.py:
-
-from pulse_truth_dare import register_handlers
-
-سپس در تابع اصلی، پس از ساخت application، این خط را اضافه کنید:
-
-register_handlers(application)
-
-دستور شروع بازی:
-
-/truthdare mixed 10
-
-حالت‌های بازی:
-
-ordinary = معمولی
-positive = مثبت
-negative = منفی
-mixed = ترکیبی
-
-تعداد سؤال‌های مجاز:
-
-5، 10، 15، 20
-
-نکات:
-
-- این نسخه فعلاً از حافظه موقت برنامه برای نگهداری بازی استفاده می‌کند.
-- با راه‌اندازی مجدد ربات، بازی فعال از بین می‌رود.
-- اتصال کامل ویس‌چت هنوز پیاده‌سازی نشده است.
-- فایل نشست تلگرام و کلیدهای محرمانه را در GitHub قرار ندهید.
-- بازی‌های قبلی PULSE نباید حذف یا بازنویسی شوند.
+IMPORTANT
+- Do not run a second polling bot with the same BOT_TOKEN. This setup registers the test command
+  inside the existing bot process.
+- Keep BOT_TOKEN, API_HASH, PULSE_SESSION and VOICE_API_KEY private; never paste them into chat
+  or commit them to GitHub.
+- The account service only joins an already-active group voice chat; it does not start one.
+- A successful HTTP response means playback was accepted by PyTgCalls; confirm by listening
+  in the group to verify actual audio.
