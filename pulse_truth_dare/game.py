@@ -1,17 +1,12 @@
-
-import asyncio
 import html
 import logging
 import os
 import random
-import tempfile
-from pathlib import Path
 
+import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ChatType
 from telegram.ext import CommandHandler, CallbackQueryHandler
-
-from .questions import QUESTIONS, get_question
 
 
 OWNER_ID = int(os.getenv("OWNER_ID", "7361198009"))
@@ -29,7 +24,6 @@ MODE_NAMES = {
 GAMES = {}
 SETUPS = {}
 logger = logging.getLogger("PULSE.truth_dare")
-TTS_VOICE = os.getenv("TTS_VOICE", "fa-IR-DilaraNeural")
 
 
 def player_name(user):
@@ -273,52 +267,77 @@ async def show_turn(chat_id, context):
 
 
 async def send_question_audio(chat_id, question, context):
-    """Generate Persian speech and play it in the group's voice chat."""
-    audio_path = None
+    """Ask the separate PULSE-VOICE service to synthesize and play the question."""
+    voice_api_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
+    voice_api_key = os.getenv("VOICE_API_KEY", "").strip()
+
+    if not voice_api_url or not voice_api_key:
+        logger.error("VOICE_API_URL or VOICE_API_KEY is not configured")
+        try:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="⚠️ تنظیمات اتصال سرویس صدا در ربات کامل نیست.",
+            )
+        except Exception:
+            logger.exception("Could not send voice configuration notice")
+        return
 
     try:
-        import edge_tts
-        from .voice_client import play_in_voice_chat
+        # PULSE-VOICE may wait for the full audio playback before responding
+        # (up to 120 seconds), so the HTTP timeout is set above that limit.
+        timeout = httpx.Timeout(150.0, connect=15.0)
 
-        with tempfile.NamedTemporaryFile(
-            suffix=".mp3",
-            delete=False,
-        ) as temp_file:
-            audio_path = Path(temp_file.name)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                f"{voice_api_url}/play",
+                json={
+                    "chat_id": chat_id,
+                    "text": question,
+                },
+                headers={
+                    "X-Voice-Key": voice_api_key,
+                },
+            )
+            response.raise_for_status()
 
-        communicate = edge_tts.Communicate(question, TTS_VOICE)
-        await communicate.save(str(audio_path))
-
-        await play_in_voice_chat(chat_id, str(audio_path))
-
-        # Give the voice stream enough time to finish before deleting its file.
-        # Persian speech duration is estimated conservatively from character count.
-        playback_seconds = max(10, min(120, len(question) / 4.5))
-        await asyncio.sleep(playback_seconds)
+        result = response.json()
+        if not result.get("ok"):
+            raise RuntimeError("PULSE-VOICE did not confirm playback")
 
         logger.info(
-            "Voice question playback finished for chat %s",
+            "Voice question playback completed for chat %s",
             chat_id,
         )
 
-    except Exception:
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
         logger.exception(
-            "Could not play Truth or Dare question in voice chat"
+            "PULSE-VOICE returned HTTP %s for chat %s",
+            status_code,
+            chat_id,
         )
         try:
             await context.bot.send_message(
                 chat_id=chat_id,
-                text="⚠️ پخش سؤال در ویس‌چت انجام نشد. لطفاً لاگ Railway را بررسی کن.",
+                text=(
+                    "⚠️ سرویس پخش صدا درخواست را نپذیرفت "
+                    f"(HTTP {status_code}). تنظیمات سرویس صدا را بررسی کن."
+                ),
+            )
+        except Exception:
+            logger.exception("Could not send voice API error notice")
+
+    except Exception:
+        logger.exception(
+            "Could not play Truth or Dare question through PULSE-VOICE"
+        )
+        try:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="⚠️ پخش سؤال در ویس‌چت انجام نشد. لاگ Railway را بررسی کن.",
             )
         except Exception:
             logger.exception("Could not send voice fallback notice")
-
-    finally:
-        if audio_path is not None:
-            try:
-                audio_path.unlink(missing_ok=True)
-            except OSError:
-                logger.exception("Could not remove temporary TTS file")
 
 
 async def send_question(chat_id, player, game, context):
@@ -368,7 +387,7 @@ async def send_question(chat_id, player, game, context):
             parse_mode="HTML",
         )
 
-    # صدای سؤال همیشه در ویس‌چت گروه پخش می‌شود.
+    # Question audio is always played in the group's voice chat.
     await send_question_audio(chat_id, game["current_question"], context)
 
 
@@ -706,7 +725,6 @@ async def game_callback(update, context):
             return
 
         player = get_player(game, user.id)
-
         if not player:
             await query.answer(
                 "شما عضو بازی نیستی.",
@@ -927,4 +945,4 @@ def register_handlers(application):
             pattern=r"^td:",
         )
     )
-
+    
