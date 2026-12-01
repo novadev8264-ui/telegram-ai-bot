@@ -3,6 +3,8 @@ import re
 import logging
 import threading
 
+import httpx
+
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -32,6 +34,12 @@ from pulse_truth_dare.game import start_game
 OWNER_ID = 7361198009
 TOKEN = os.getenv("BOT_TOKEN")
 PORT = int(os.getenv("PORT", "10000"))
+
+VOICE_API_URL = os.getenv(
+    "VOICE_API_URL",
+    "https://telegram-ai-bot-pulse-voice.up.railway.app",
+).strip().rstrip("/")
+VOICE_API_KEY = os.getenv("VOICE_API_KEY", "").strip()
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -138,6 +146,109 @@ async def toggle_games(update: Update, context: ContextTypes.DEFAULT_TYPE):
     logger.info("Games enabled changed: %s", enabled)
 
 
+async def pulse_test_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Tests PULSE BOT -> PULSE-VOICE API -> Telegram voice playback."""
+    message = update.effective_message
+    chat = update.effective_chat
+
+    if not message or not chat:
+        return
+
+    # First prove that PULSE BOT received and handled the command.
+    await message.reply_text(
+        "🟢 PULSE BOT: دستور تست را دریافت کردم و فعال هستم.\n"
+        "🔄 اکنون درخواست آزمایش صوتی را به PULSE ACCOUNT می‌فرستم..."
+    )
+
+    if not VOICE_API_KEY:
+        await message.reply_text(
+            "🔴 PULSE ACCOUNT: متغیر VOICE_API_KEY در سرویس PULSE BOT تنظیم نشده است."
+        )
+        logger.error("PULSE test failed: VOICE_API_KEY is not configured")
+        return
+
+    if not VOICE_API_URL:
+        await message.reply_text(
+            "🔴 PULSE ACCOUNT: آدرس VOICE_API_URL تنظیم نشده است."
+        )
+        logger.error("PULSE test failed: VOICE_API_URL is not configured")
+        return
+
+    test_text = (
+        "سلام! من پالس اکانت هستم. "
+        "این یک آزمایش اتصال و پخش صدای PULSE است."
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=165.0) as client:
+            response = await client.post(
+                f"{VOICE_API_URL}/play",
+                json={
+                    "chat_id": chat.id,
+                    "text": test_text,
+                },
+                headers={"X-Voice-Key": VOICE_API_KEY},
+            )
+
+        if response.is_success:
+            try:
+                result = response.json()
+            except ValueError:
+                result = {}
+
+            if result.get("ok") is True:
+                await message.reply_text(
+                    "🟢 PULSE ACCOUNT: سرویس صوتی درخواست پخش را با موفقیت پذیرفت.\n"
+                    "حالا بررسی کن آیا اکانت وارد ویس‌چت شد و جمله را شنیدی یا نه."
+                )
+                logger.info("PULSE voice test accepted for chat_id=%s", chat.id)
+            else:
+                await message.reply_text(
+                    "🟠 PULSE ACCOUNT: پاسخ سرویس دریافت شد، اما نتیجه پخش تأیید نشد.\n"
+                    f"کد پاسخ: {response.status_code}"
+                )
+                logger.warning(
+                    "Unexpected PULSE voice response: status=%s body=%s",
+                    response.status_code,
+                    response.text[:500],
+                )
+        else:
+            await message.reply_text(
+                "🔴 PULSE ACCOUNT: درخواست صوتی ناموفق بود.\n"
+                f"کد پاسخ: {response.status_code}\n"
+                "گزارش خطای سرویس صوتی را بررسی کن."
+            )
+            logger.error(
+                "PULSE voice API returned HTTP %s: %s",
+                response.status_code,
+                response.text[:500],
+            )
+
+    except httpx.TimeoutException:
+        await message.reply_text(
+            "🔴 PULSE ACCOUNT: زمان انتظار برای پاسخ سرویس صوتی تمام شد.\n"
+            "لاگ‌های PULSE-VOICE را در همان زمان بررسی کن."
+        )
+        logger.exception("PULSE voice test timed out for chat_id=%s", chat.id)
+
+    except httpx.HTTPError as exc:
+        await message.reply_text(
+            "🔴 PULSE ACCOUNT: ارتباط با سرویس صوتی برقرار نشد.\n"
+            "تنظیمات آدرس سرویس و وضعیت اجرای آن را بررسی کن."
+        )
+        logger.exception("PULSE voice API connection failed")
+
+    except Exception as exc:
+        await message.reply_text(
+            "🔴 PULSE ACCOUNT: هنگام اجرای آزمایش مشکلی پیش آمد.\n"
+            "برای پیدا کردن علت، گزارش خطاهای سرویس را بررسی کن."
+        )
+        logger.exception("Unexpected PULSE test error")
+
+
 GAME_TEXT_COMMANDS = re.compile(
     r"^\s*("
     r"بازی حدس عدد|"
@@ -148,7 +259,8 @@ GAME_TEXT_COMMANDS = re.compile(
     r"سنگ کاغذ|"
     r"سرعت عمل|"
     r"حقیقت یا جرئت|"
-    r"بازی حقیقت یا جرئت"
+    r"بازی حقیقت یا جرئت|"
+    r"تست پالس"
     r")\s*$"
 )
 
@@ -259,9 +371,11 @@ async def help_command(
         "⚡ بازی سرعت عمل:\n"
         "سرعت عمل\n"
         "/fast\n\n"
-        "🎲 بازی حقیقت یا جرئت:\n"
-        "حقیقت یا جرئت\n"
+        "🎲 بازی حقیقت یا جرأت:\n"
+        "حقیقت یا جرأت\n"
         "/truthdare\n\n"
+        "🧪 آزمایش اتصال PULSE BOT و PULSE ACCOUNT:\n"
+        "تست پالس\n\n"
         "حالت‌ها: ordinary، positive، negative، mixed\n"
         "تعداد سؤال‌ها: 5، 10، 15، 20\n\n"
         "برای مدیریت ربات، مالک می‌تواند از دستور /owner استفاده کند."
@@ -324,6 +438,13 @@ def main():
     )
 
     application.add_handler(
+        MessageHandler(
+            filters.Regex(r"^\s*تست پالس\s*$"),
+            pulse_test_command,
+        )
+    )
+
+    application.add_handler(
         CallbackQueryHandler(
             toggle_games,
             pattern=r"^pulse_games_(on|off|status)$",
@@ -362,4 +483,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
