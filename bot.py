@@ -1,10 +1,11 @@
-import os
-import re
 import logging
-import httpx
+import os
 
+import httpx
 from telegram import Update
 from telegram.ext import (
+    CallbackContext,
+    CommandHandler,
     ContextTypes,
     MessageHandler,
     filters,
@@ -25,53 +26,51 @@ async def pulse_test_command(
 
     await message.reply_text(
         "🟢 PULSE BOT فعال است.\n"
-        "✅ دستور تست دریافت شد.\n"
-        "🔄 در حال اتصال به PULSE-VOICE..."
+        "✅ درخواست تست دریافت شد.\n"
+        "🔄 در حال فرستادن فرمان به PULSE ACCOUNT..."
     )
 
-    voice_url = os.getenv(
-        "VOICE_API_URL",
-        "https://telegram-ai-bot-pulse-voice.up.railway.app",
-    ).strip().rstrip("/")
-
+    voice_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
     voice_key = os.getenv("VOICE_API_KEY", "").strip()
+
+    if not voice_url:
+        await message.reply_text(
+            "🔴 خطا: آدرس VOICE_API_URL در تنظیمات PULSE BOT وارد نشده است."
+        )
+        return
 
     if not voice_key:
         await message.reply_text(
-            "🔴 خطا: VOICE_API_KEY در تنظیمات ربات وجود ندارد."
+            "🔴 خطا: VOICE_API_KEY در تنظیمات PULSE BOT وارد نشده است."
         )
         return
+
+    test_text = (
+        "سلام! من پالس اکانت هستم. "
+        "این پیام برای آزمایش ارتباط بین پالس بات و پالس اکانت است. "
+        "اگر صدای من را می‌شنوید، ارتباط صوتی برقرار شده است."
+    )
 
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(165.0, connect=15.0)
         ) as client:
-
             response = await client.post(
                 f"{voice_url}/play",
-                json={
-                    "chat_id": chat.id,
-                    "text": (
-                        "سلام! من پالس اکانت هستم. "
-                        "ارتباط من با پالس بات در حال آزمایش است. "
-                        "اگر صدای من را می‌شنوید، تست موفق بوده است."
-                    ),
-                },
-                headers={
-                    "X-Voice-Key": voice_key,
-                },
+                json={"chat_id": chat.id, "text": test_text},
+                headers={"X-Voice-Key": voice_key},
             )
 
         if response.status_code != 200:
             logger.error(
-                "PULSE VOICE error: HTTP %s - %s",
+                "PULSE ACCOUNT returned HTTP %s: %s",
                 response.status_code,
-                response.text[:1000],
+                response.text[:800],
             )
-
             await message.reply_text(
-                f"🔴 خطای PULSE-VOICE\n"
-                f"کد خطا: {response.status_code}"
+                "🔴 PULSE ACCOUNT درخواست را با خطا پاسخ داد.\n"
+                f"کد پاسخ: {response.status_code}\n"
+                "لاگ سرویس PULSE ACCOUNT را بررسی کن."
             )
             return
 
@@ -79,48 +78,51 @@ async def pulse_test_command(
             result = response.json()
         except ValueError:
             await message.reply_text(
-                "🔴 پاسخ PULSE-VOICE معتبر نیست."
+                "🔴 پاسخ PULSE ACCOUNT قابل خواندن نیست."
             )
             return
 
         if result.get("ok") is True:
             await message.reply_text(
-                "🟢 ارتباط PULSE BOT با PULSE-VOICE برقرار شد.\n"
-                "✅ درخواست پخش پذیرفته شد.\n"
-                "🎧 لطفاً صدای اکانت PULSE را در Voice Chat بررسی کن."
+                "🟢 ارتباط PULSE BOT و PULSE ACCOUNT برقرار شد.\n"
+                "✅ درخواست پخش صدا اجرا شد.\n"
+                "🎧 صدای اکانت را در ویس‌چت گروه بررسی کن."
             )
         else:
             await message.reply_text(
-                "🟠 سرویس صوتی درخواست را تأیید نکرد.\n"
-                f"پاسخ: {str(result)[:500]}"
+                "🟠 سرویس اکانت پاسخ داد، اما پخش را تأیید نکرد.\n"
+                f"پاسخ: {str(result)[:400]}"
             )
 
     except httpx.TimeoutException:
-        logger.exception("PULSE VOICE timeout")
+        logger.exception("PULSE ACCOUNT request timed out")
         await message.reply_text(
-            "🔴 زمان ارتباط با PULSE-VOICE تمام شد."
+            "🔴 زمان انتظار برای پاسخ PULSE ACCOUNT تمام شد."
         )
-
     except httpx.RequestError:
-        logger.exception("PULSE VOICE connection error")
+        logger.exception("Could not reach PULSE ACCOUNT")
         await message.reply_text(
-            "🔴 اتصال به سرور PULSE-VOICE برقرار نشد."
+            "🔴 PULSE BOT نتوانست به سرویس PULSE ACCOUNT وصل شود.\n"
+            "آدرس سرویس و وضعیت Railway را بررسی کن."
         )
-
     except Exception:
-        logger.exception("PULSE test failed")
+        logger.exception("Unexpected PULSE sync test error")
         await message.reply_text(
-            "🔴 خطای غیرمنتظره هنگام اجرای تست رخ داد."
+            "🔴 هنگام آزمایش ارتباط، خطای غیرمنتظره رخ داد."
         )
 
 
 def register_pulse_test(application):
+    # فرمان اصلی تست: /pulsetest
+    application.add_handler(
+        CommandHandler("pulsetest", pulse_test_command)
+    )
+
+    # راه جایگزین: نوشتن «تست پالس» یا «pulse test»
     application.add_handler(
         MessageHandler(
-            filters.Regex(
-                r"(?i)^\s*(?:تست\s+پالس|pulse\s+test)\s*$"
-            ),
+            filters.Regex(r"(?i)^\s*(?:تست\s+پالس|pulse\s+test)\s*$"),
             pulse_test_command,
-        ),
-        group=0,
+        )
     )
+    
