@@ -21,6 +21,7 @@ from games.guess_number import register_guess_number_handlers
 from games.tic_tac_toe import register_tictactoe_handlers
 from games.mafia import register_mafia_handlers, handle_mafia_start_payload
 from pulse_cat_mouse import register_cat_mouse_handlers
+from bot import register_pulse_test
 
 
 # =================================
@@ -383,6 +384,7 @@ def main():
     register_tictactoe_handlers(application)
     register_mafia_handlers(application)
     register_cat_mouse_handlers(application)
+    register_pulse_test(application)
 
     logger.info("All PULSE games registered.")
     logger.info("PULSE Games bot is ready.")
