@@ -400,7 +400,9 @@ def register_fast_reaction_handlers(application: Application):
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
             fast_text_entry,
-        )
+        ),
+        group=2,
+    )
     )
 
     application.add_handler(
