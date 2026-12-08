@@ -21,6 +21,9 @@ from games.guess_number import register_guess_number_handlers
 from games.tic_tac_toe import register_tictactoe_handlers
 from games.mafia import register_mafia_handlers, handle_mafia_start_payload
 from pulse_cat_mouse import register_cat_mouse_handlers
+from pulse_truth_dare import register_handlers as register_truth_dare_handlers
+from rock_paper_scissors import register_rps_handlers
+from fast_reaction import register_fast_reaction_handlers
 from bot import register_pulse_test
 
 
@@ -178,7 +181,7 @@ async def toggle_games(
 # =================================
 
 GAME_TEXT_COMMANDS = re.compile(
-    r"^\s*(بازی حدس عدد|بازی دوز|بازی مافیا|بازی موش و گربه)\s*$"
+    r"^\s*(بازی حدس عدد|بازی دوز|بازی مافیا|بازی موش و گربه|بازی جرأت یا حقیقت|بازی سنگ کاغذ قیچی|بازی واکنش سریع)\s*$"
 )
 
 GAME_SLASH_COMMANDS = {
@@ -188,6 +191,9 @@ GAME_SLASH_COMMANDS = {
     "/mousegame",
     "/mousemap",
     "/mousestatus",
+    "/truthdare",
+    "/rps",
+    "/fast",
 }
 
 
@@ -305,6 +311,9 @@ async def help_command(
         "/mousegame برای ساخت بازی\n"
         "/mousemap برای نمایش نقشه\n"
         "/mousestatus برای وضعیت و بازیکنان\n\n"
+        "🎲 جرأت یا حقیقت: /truthdare\n\n"
+        "🪨 سنگ‌کاغذ‌قیچی: /rps\n\n"
+        "⚡ واکنش سریع: /fast\n\n"
         "برای مدیریت ربات، مالک می‌تواند از دستور /owner استفاده کند."
     )
 
@@ -358,7 +367,7 @@ def main():
     # کنترل وضعیت بازی‌ها؛ قبل از هندلرهای بازی
     application.add_handler(
         MessageHandler(
-            filters.TEXT & ~filters.COMMAND,
+            filters.TEXT,
             game_message_guard,
         ),
         group=-1,
@@ -384,6 +393,9 @@ def main():
     register_tictactoe_handlers(application)
     register_mafia_handlers(application)
     register_cat_mouse_handlers(application)
+    register_truth_dare_handlers(application)
+    register_rps_handlers(application)
+    register_fast_reaction_handlers(application)
     register_pulse_test(application)
 
     logger.info("All PULSE games registered.")
