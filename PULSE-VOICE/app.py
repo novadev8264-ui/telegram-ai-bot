@@ -34,10 +34,10 @@ async def lifespan(app: FastAPI):
 
     api_id = os.getenv("API_ID", "").strip()
     api_hash = os.getenv("API_HASH", "").strip()
-    session = os.getenv("PULSE_SESSION", "").strip()
+    session = os.getenv("TG_SESSION", "").strip() or os.getenv("PULSE_SESSION", "").strip()
 
     if not api_id or not api_hash or not session:
-        raise RuntimeError("Telegram credentials are missing")
+        raise RuntimeError("API_ID, API_HASH and TG_SESSION are required")
 
     client = TelegramClient(
         StringSession(session),
