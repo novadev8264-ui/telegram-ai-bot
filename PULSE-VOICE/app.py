@@ -49,7 +49,7 @@ async def lifespan(app: FastAPI):
 
     if not await client.is_user_authorized():
         await client.disconnect()
-        raise RuntimeError("PULSE_SESSION is not authorized")
+        raise RuntimeError("TG_SESSION is not authorized")
 
     calls = PyTgCalls(client)
     await calls.start()
