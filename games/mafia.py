@@ -37,6 +37,14 @@ from games.mafia_questions import get_mafia_questions
 
 logger = logging.getLogger("PULSE.MAFIA")
 
+
+async def _ensure_mafia_chat(query, game):
+    if not query.message or query.message.chat_id != game.get("chat_id"):
+        await query.answer("این بازی متعلق به گروه دیگری است.", show_alert=True)
+        return False
+    return True
+
+
 MIN_PLAYERS = 4
 MAX_PLAYERS = 15
 
@@ -389,6 +397,8 @@ async def join_mafia_game(
 
     game_id = query.data.split(":", 1)[1]
     game = get_game(game_id)
+    if game and not await _ensure_mafia_chat(query, game):
+        return
 
     if not game or game["type"] != "mafia":
         await query.answer(
@@ -438,6 +448,8 @@ async def show_mafia_players(
 
     game_id = query.data.split(":", 1)[1]
     game = get_game(game_id)
+    if game and not await _ensure_mafia_chat(query, game):
+        return
 
     if not game or game["type"] != "mafia":
         await query.answer(
@@ -463,6 +475,8 @@ async def cancel_mafia_game(
 
     game_id = query.data.split(":", 1)[1]
     game = get_game(game_id)
+    if game and not await _ensure_mafia_chat(query, game):
+        return
 
     if not game or game["type"] != "mafia":
         await query.answer(
@@ -548,6 +562,8 @@ async def start_mafia_vote(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     game_id = query.data.split(":", 1)[1]
     game = get_game(game_id)
+    if game and not await _ensure_mafia_chat(query, game):
+        return
     if not game or game.get("type") != "mafia":
         await query.answer("این بازی پیدا نشد.", show_alert=True)
         return
@@ -582,6 +598,8 @@ async def cast_mafia_vote(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     _, game_id, target_text = query.data.split(":", 2)
     game = get_game(game_id)
+    if game and not await _ensure_mafia_chat(query, game):
+        return
     if not game or game.get("type") != "mafia":
         await query.answer("این بازی پیدا نشد.", show_alert=True)
         return
@@ -618,6 +636,8 @@ async def close_mafia_vote(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     game_id = query.data.split(":", 1)[1]
     game = get_game(game_id)
+    if game and not await _ensure_mafia_chat(query, game):
+        return
     if not game or game.get("type") != "mafia":
         await query.answer("این بازی پیدا نشد.", show_alert=True)
         return
@@ -730,6 +750,8 @@ async def start_mafia_registration(
 
     game_id = query.data.split(":", 1)[1]
     game = get_game(game_id)
+    if game and not await _ensure_mafia_chat(query, game):
+        return
     if not game or game.get("type") != "mafia":
         await query.answer("این بازی پیدا نشد.", show_alert=True)
         return
