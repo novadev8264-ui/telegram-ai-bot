@@ -622,7 +622,7 @@ def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False,
          InlineKeyboardButton("🔕 بی‌صدا" if not muted else "🔔 باصدا", callback_data=f"player:{chat_id}:mute" if not muted else f"player:{chat_id}:unmute"),
          InlineKeyboardButton("−", callback_data=f"player:{chat_id}:volume_down")],
         [InlineKeyboardButton("🐢 −", callback_data=f"player:{chat_id}:speed_down"),
-         InlineKeyboardButton(f"⚡ {float(speed):.1f}x", callback_data=f"player:{chat_id}:speed_info"),
+         InlineKeyboardButton(f"سرعت\n⚡ {float(speed):.1f}x", callback_data=f"player:{chat_id}:speed_info"),
          InlineKeyboardButton("🐇 +", callback_data=f"player:{chat_id}:speed_up")],
         [InlineKeyboardButton(f"🎚 اکولایزر : {eq_labels.get(eq, 'عادی')}", callback_data=f"player:{chat_id}:eq_menu")],
     ]
