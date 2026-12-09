@@ -688,67 +688,84 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
     try:
         _, raw_chat_id, action = query.data.split(":", 2)
         chat_id = int(raw_chat_id)
-        if query.message.chat_id != chat_id:
+        if not query.message or query.message.chat_id != chat_id:
             raise ValueError("chat mismatch")
         if not await _music_user_allowed(update, context):
             await query.answer("اجازه کنترل موزیک را نداری.", show_alert=True)
             return
+        if action == "close":
+            tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+            old_task = tasks.pop(chat_id, None)
+            if old_task and not old_task.done():
+                old_task.cancel()
+            await query.answer("پنل بسته شد؛ پخش آهنگ ادامه دارد.")
+            await query.edit_message_reply_markup(reply_markup=None)
+            return
+        if action == "speed_info":
+            status = await _player_control_request(chat_id, "status")
+            await query.answer(f"سرعت فعلی: {float(status.get('speed', 1.0)):.1f}x")
+            return
+        if action == "eq_menu":
+            await query.answer()
+            status = await _player_control_request(chat_id, "status")
+            opened = context.application.bot_data.setdefault("music_eq_menu_open", {})
+            opened[chat_id] = not opened.get(chat_id, False)
+            await query.edit_message_reply_markup(reply_markup=_player_keyboard(
+                chat_id, bool(status.get("paused")), bool(status.get("muted")),
+                status.get("speed", 1.0), status.get("eq", "flat"), opened[chat_id]
+            ))
+            return
         await query.answer()
         result = await _player_control_request(chat_id, action)
         if action == "pause":
-            text = "⏸ موسیقی مکث شد."
-            paused, muted = True, False
+            response = "⏸ موسیقی مکث شد."
         elif action == "resume":
-            text = "▶️ پخش موسیقی ادامه پیدا کرد."
-            paused, muted = False, False
+            response = "▶️ پخش موسیقی ادامه پیدا کرد."
         elif action == "stop":
-            text = "⏹ پخش موسیقی متوقف شد."
             tasks = context.application.bot_data.setdefault("music_player_tasks", {})
             old_task = tasks.pop(chat_id, None)
             if old_task and not old_task.done():
                 old_task.cancel()
             if query.message.photo or query.message.animation:
-                await query.edit_message_caption(caption=text)
+                await query.edit_message_caption(caption="⏹ پخش موسیقی متوقف شد.")
             else:
-                await query.edit_message_text(text)
+                await query.edit_message_text("⏹ پخش موسیقی متوقف شد.")
             return
         elif action == "volume_up":
-            text = f"🔊 میزان صدا: {result.get('volume', '—')}٪"
-            paused, muted = False, False
+            response = f"🔊 میزان صدا: {result.get('volume', '—')}٪"
         elif action == "volume_down":
-            text = f"🔉 میزان صدا: {result.get('volume', '—')}٪"
-            paused, muted = False, False
+            response = f"🔉 میزان صدا: {result.get('volume', '—')}٪"
         elif action == "mute":
-            text, paused, muted = "🔕 صدا بی‌صدا شد.", False, True
+            response = "🔕 صدا بی‌صدا شد."
         elif action == "unmute":
-            text, paused, muted = "🔔 صدا دوباره وصل شد.", False, False
+            response = "🔔 صدا دوباره وصل شد."
         elif action in {"seek_back", "seek_back_60"}:
             seconds = 60 if action.endswith("_60") else 30
-            text, paused, muted = f"⏪ {seconds} ثانیه به عقب رفت.", False, False
+            response = f"⏪ {seconds} ثانیه به عقب رفت."
         elif action in {"seek_forward", "seek_forward_60"}:
             seconds = 60 if action.endswith("_60") else 30
-            text, paused, muted = f"⏩ {seconds} ثانیه جلو رفت.", False, False
+            response = f"⏩ {seconds} ثانیه جلو رفت."
         elif action == "speed_up":
-            text, paused, muted = f"🐇 سرعت پخش: {result.get('speed', '—')}×", False, False
+            response = f"🐇 سرعت: {result.get('speed', '—')}x"
         elif action == "speed_down":
-            text, paused, muted = f"🐢 سرعت پخش: {result.get('speed', '—')}×", False, False
-        elif action == "speed_reset":
-            text, paused, muted = "↩️ سرعت پخش به حالت عادی برگشت.", False, False
+            response = f"🐢 سرعت: {result.get('speed', '—')}x"
         elif action.startswith("eq_"):
-            labels = {"eq_flat": "عادی", "eq_bass": "بیس", "eq_treble": "زیر", "eq_vocal": "صدای خواننده"}
-            text, paused, muted = f"🎚 اکولایزر روی حالت {labels[action]} تنظیم شد.", False, False
+            labels = {"eq_flat": "عادی", "eq_bass": "بیس", "eq_treble": "زیر", "eq_vocal": "صدا"}
+            response = f"🎚 اکولایزر: {labels[action]}"
+            context.application.bot_data.setdefault("music_eq_menu_open", {})[chat_id] = False
         else:
             return
-        # Read the authoritative playback flags so volume/seek/EQ actions do not
-        # make a paused player look active in the control keyboard.
         status = await _player_control_request(chat_id, "status")
-        paused = bool(status.get("paused", action == "pause"))
-        muted = bool(status.get("muted", action == "mute"))
-        await query.edit_message_reply_markup(reply_markup=_player_keyboard(chat_id, paused, muted))
-        await query.message.reply_text(text)
+        opened = context.application.bot_data.setdefault("music_eq_menu_open", {})
+        await query.edit_message_reply_markup(reply_markup=_player_keyboard(
+            chat_id, bool(status.get("paused")), bool(status.get("muted")),
+            status.get("speed", 1.0), status.get("eq", "flat"), opened.get(chat_id, False)
+        ))
+        await query.message.reply_text(response)
     except (ValueError, httpx.HTTPError, RuntimeError):
         logger.exception("Player button failed")
-        await query.message.reply_text("❌ اجرای این کنترل انجام نشد؛ وضعیت سرویس ویس را بررسی کن.")
+        if query.message:
+            await query.message.reply_text("❌ اجرای این کنترل انجام نشد؛ وضعیت سرویس ویس را بررسی کن.")
 
 
 def _selected_track_keyboard(chat_id: int, message_id: int, index: int):
@@ -1018,6 +1035,6 @@ def register_music_handlers(application: Application):
     application.add_handler(
         CallbackQueryHandler(
             player_control_callback,
-            pattern=r"^player:-?\d+:(pause|resume|stop|volume_up|volume_down|mute|unmute|seek_back|seek_back_60|seek_forward|seek_forward_60|speed_up|speed_down|speed_reset|eq_flat|eq_bass|eq_treble|eq_vocal)$",
+            pattern=r"^player:-?\d+:(pause|resume|stop|volume_up|volume_down|mute|unmute|seek_back|seek_back_60|seek_forward|seek_forward_60|speed_up|speed_down|speed_info|eq_menu|eq_flat|eq_bass|eq_treble|eq_vocal|close)$",
         )
     )
