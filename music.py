@@ -27,6 +27,22 @@ from telegram.ext import (
 logger = logging.getLogger("PULSE.MUSIC")
 BOT_CREATOR_ID = int(os.getenv("BOT_CREATOR_ID", "7361198009"))
 PLAYER_MEDIA_FILE = Path(os.getenv("PLAYER_MEDIA_CONFIG", str(Path(__file__).with_name("player_media.json"))))
+MUSIC_PERMISSIONS_FILE = Path(os.getenv("MUSIC_PERMISSIONS_CONFIG", str(Path(__file__).with_name("music_permissions.json"))))
+
+
+def _load_music_permissions():
+    try:
+        data = json.loads(MUSIC_PERMISSIONS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _save_music_permissions(data):
+    MUSIC_PERMISSIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = MUSIC_PERMISSIONS_FILE.with_suffix(MUSIC_PERMISSIONS_FILE.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(MUSIC_PERMISSIONS_FILE)
 
 
 def _load_player_media():
@@ -73,7 +89,10 @@ async def _music_user_allowed(update: Update, context: ContextTypes.DEFAULT_TYPE
     except Exception:
         logger.exception("Could not verify Telegram group administrator")
         return False
-    promoted = context.application.bot_data.setdefault("music_promoted_users", {})
+    promoted = context.application.bot_data.get("music_promoted_users")
+    if promoted is None:
+        promoted = _load_music_permissions()
+        context.application.bot_data["music_promoted_users"] = promoted
     return user.id in promoted.get(str(chat.id), [])
 
 
@@ -312,6 +331,12 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             users.discard(target_id)
             response = "✅ مجوز موزیک این کاربر در همین گروه لغو شد."
         store[key] = sorted(users)
+        try:
+            _save_music_permissions(store)
+        except OSError:
+            logger.exception("Could not persist group music permissions")
+            await message.reply_text("❌ تغییر مجوز ذخیره نشد؛ مسیر ذخیره‌سازی میزبان را بررسی کن.")
+            return
         await message.reply_text(response)
         return
 
@@ -874,6 +899,9 @@ async def uploaded_media_start_callback(update: Update, context: ContextTypes.DE
     if not query.message or query.message.chat_id != chat_id or query.message.message_id != message_id:
         await query.answer("این دکمه متعلق به گروه یا فایل دیگری است.", show_alert=True)
         return
+    if not await _music_user_allowed(update, context):
+        await query.answer("اجازه پخش موزیک را نداری.", show_alert=True)
+        return
     pending = context.application.bot_data.setdefault("pending_media", {})
     item = pending.get((chat_id, message_id))
     if not item:
@@ -913,6 +941,6 @@ def register_music_handlers(application: Application):
     application.add_handler(
         CallbackQueryHandler(
             player_control_callback,
-            pattern=r"^player:-?\d+:(pause|resume|stop|volume_up|volume_down|mute|unmute)$",
+            pattern=r"^player:-?\d+:(pause|resume|stop|volume_up|volume_down|mute|unmute|seek_back|seek_forward|speed_up|speed_down|speed_reset|eq_flat|eq_bass|eq_treble|eq_vocal)$",
         )
     )
