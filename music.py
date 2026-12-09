@@ -387,88 +387,98 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
         await query.message.reply_text("❌ اجرای این کنترل انجام نشد؛ وضعیت سرویس ویس را بررسی کن.")
 
 
+def _selected_track_keyboard(chat_id: int, message_id: int, index: int):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("▶️ پخش", callback_data=f"music_start:{chat_id}:{message_id}:{index}")]
+    ])
+
+
 async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Select a result only; actual playback requires the explicit Play button."""
     query = update.callback_query
     try:
         _, raw_chat_id, raw_message_id, raw_index = query.data.split(":", 3)
-        chat_id = int(raw_chat_id)
-        message_id = int(raw_message_id)
-        index = int(raw_index)
+        chat_id, message_id, index = int(raw_chat_id), int(raw_message_id), int(raw_index)
     except (ValueError, TypeError):
-        await query.message.reply_text("این دکمه معتبر نیست؛ دوباره جست‌وجو کن.")
+        await query.answer("این دکمه معتبر نیست؛ دوباره جست‌وجو کن.", show_alert=True)
         return
-
-    if query.message.chat_id != chat_id or query.message.message_id != message_id:
+    if not query.message or query.message.chat_id != chat_id or query.message.message_id != message_id:
         await query.answer("این دکمه متعلق به گروه یا فهرست دیگری است.", show_alert=True)
         return
-
     searches = context.application.bot_data.setdefault("music_searches", {})
     state = searches.get((chat_id, message_id))
     if not state or state.get("chat_id") != chat_id:
-        await query.message.reply_text("این فهرست منقضی شده؛ دوباره جست‌وجو کن.")
+        await query.answer("این فهرست منقضی شده؛ دوباره جست‌وجو کن.", show_alert=True)
         return
-
     try:
         track = state["tracks"][index]
-    except (ValueError, IndexError, KeyError):
+    except (IndexError, KeyError, TypeError):
         await query.answer("این انتخاب معتبر نیست.", show_alert=True)
         return
-
-    await query.answer()
-    # Any member may select a result; playback is for the group's voice chat.
+    await query.answer("آهنگ انتخاب شد؛ برای شروع روی دکمه پخش بزن.")
     await query.edit_message_text(
-        f"🎵 انتخاب شد: {track['title']} — {track['artist']}\n"
-        "در حال اتصال به ویس‌چت و شروع پخش..."
+        f"🎵 آهنگ انتخاب شد: {track['title']} — {track['artist']}\\n"
+        "برای شروع پخش در ویس‌چت، دکمه زیر را بزن.",
+        reply_markup=_selected_track_keyboard(chat_id, message_id, index),
     )
+
+
+async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Play only after the explicit Play button is pressed."""
+    query = update.callback_query
     try:
-        await _request_voice_play(state["chat_id"], track)
+        _, raw_chat_id, raw_message_id, raw_index = query.data.split(":", 3)
+        chat_id, message_id, index = int(raw_chat_id), int(raw_message_id), int(raw_index)
+    except (ValueError, TypeError):
+        await query.answer("درخواست پخش معتبر نیست.", show_alert=True)
+        return
+    if not query.message or query.message.chat_id != chat_id or query.message.message_id != message_id:
+        await query.answer("این دکمه متعلق به گروه یا فهرست دیگری است.", show_alert=True)
+        return
+    searches = context.application.bot_data.setdefault("music_searches", {})
+    state = searches.get((chat_id, message_id))
+    if not state or state.get("chat_id") != chat_id:
+        await query.answer("فهرست آهنگ منقضی شده؛ دوباره جست‌وجو کن.", show_alert=True)
+        return
+    try:
+        track = state["tracks"][index]
+    except (IndexError, KeyError, TypeError):
+        await query.answer("این آهنگ معتبر نیست.", show_alert=True)
+        return
+    await query.answer("درخواست پخش دریافت شد.")
+    await query.edit_message_text(f"⏳ در حال شروع پخش: {track['title']} — {track['artist']}")
+    try:
+        await _request_voice_play(chat_id, track)
     except httpx.HTTPStatusError as exc:
         logger.exception("Voice service rejected music playback: %s", exc.response.status_code)
-        await query.message.reply_text(
-            "پخش شروع نشد. مطمئن شو ویس‌چت گروه فعال است و اکانت پخش به آن دسترسی دارد."
-        )
+        await query.message.reply_text("❌ پخش شروع نشد؛ ویس‌چت گروه و دسترسی اکانت پخش را بررسی کن.")
         return
     except (httpx.HTTPError, RuntimeError):
         logger.exception("Voice music playback request failed")
-        await query.message.reply_text("سرویس پخش موسیقی در دسترس نیست؛ لاگ سرویس ویس را بررسی کن.")
+        await query.message.reply_text("❌ سرویس پخش موسیقی در دسترس نیست؛ لاگ سرویس ویس را بررسی کن.")
         return
-
     license_text = track["license"] or "مجوز در اطلاعات نتیجه اعلام نشده"
-    duration = track["duration"]
-    minutes, seconds = divmod(duration, 60)
+    minutes, seconds = divmod(track["duration"], 60)
     panel_text = (
-        "🎧 موزیک در حال پخش می‌باشد.\n"
-        "نوع پخش: خودکار\n"
-        f"محل پخش: گروه\n"
-        f"درخواست‌کننده: {query.from_user.full_name}\n"
-        f"🎵 {track['title']} — {track['artist']}\n"
-        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\n"
-        f"💿 {track['album']}\n"
+        "🎧 موزیک در حال پخش می‌باشد.\\n"
+        "نوع پخش: دستی\\n"
+        "محل پخش: گروه\\n"
+        f"درخواست‌کننده: {query.from_user.full_name}\\n"
+        f"🎵 {track['title']} — {track['artist']}\\n"
+        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\\n"
+        f"💿 {track['album']}\\n"
         f"مجوز اثر: {license_text}"
     )
-    panel_message = await query.message.reply_text(
-        panel_text,
-        reply_markup=_player_keyboard(state["chat_id"]),
-    )
     searches.pop((chat_id, message_id), None)
-    player_tasks = context.application.bot_data.setdefault("music_player_tasks", {})
-    previous_task = player_tasks.get(chat_id)
-    if previous_task and not previous_task.done():
-        previous_task.cancel()
-
-    progress_task = context.application.create_task(
-        _player_progress_loop(
-            context.bot,
-            state["chat_id"],
-            panel_message.message_id,
-            {
-                **track,
-                "requester": query.from_user.full_name,
-            },
-        )
+    tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+    old_task = tasks.get(chat_id)
+    if old_task and not old_task.done():
+        old_task.cancel()
+    panel = await query.message.reply_text(panel_text, reply_markup=_player_keyboard(chat_id))
+    tasks[chat_id] = context.application.create_task(
+        _player_progress_loop(context.bot, chat_id, panel.message_id,
+                              {**track, "requester": query.from_user.full_name})
     )
-    player_tasks[state["chat_id"]] = progress_task
-
 
 
 MAX_TELEGRAM_MEDIA_BYTES = 20 * 1024 * 1024
@@ -542,33 +552,70 @@ async def telegram_media_request(chat_id: int, kind: str, filename: str, mime_ty
 
 
 async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Prepare uploaded media; do not play it until the user presses Play."""
     message = update.effective_message
-    if not message or not message.chat or not message.chat.type in {"group", "supergroup"}:
+    if not message or not message.chat or message.chat.type not in {"group", "supergroup"}:
         return
     info = _telegram_media_info(message)
     if not info:
         return
     kind, media, filename, duration = info
-    size = int(getattr(media, "file_size", 0) or 0)
-    if size > MAX_TELEGRAM_MEDIA_BYTES:
+    if int(getattr(media, "file_size", 0) or 0) > MAX_TELEGRAM_MEDIA_BYTES:
         await message.reply_text("حجم فایل بیشتر از سقف ۲۰ مگابایت است؛ لطفاً فایل کوچک‌تری بفرست.")
         return
-    status = await message.reply_text("⏳ فایل دریافت شد؛ در حال آماده‌سازی پخش در ویس‌چت...")
+    status = await message.reply_text("📥 فایل دریافت شد؛ برای پخش در ویس‌چت باید دکمهٔ «▶️ پخش» را بزنی.")
     try:
         telegram_file = await context.bot.get_file(media.file_id)
         payload = bytes(await telegram_file.download_as_bytearray())
         if not payload or len(payload) > MAX_TELEGRAM_MEDIA_BYTES:
             raise RuntimeError("MEDIA_SIZE_INVALID")
-        await telegram_media_request(
-            message.chat_id, kind, filename, getattr(media, "mime_type", "") or "", payload, duration
+        pending = context.application.bot_data.setdefault("pending_media", {})
+        while len(pending) >= 5:
+            pending.pop(next(iter(pending)))
+        pending[(message.chat_id, status.message_id)] = {
+            "chat_id": message.chat_id, "kind": kind, "filename": filename,
+            "mime_type": getattr(media, "mime_type", "") or "",
+            "payload": payload, "duration": duration,
+        }
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("▶️ پخش", callback_data=f"uploaded_start:{message.chat_id}:{status.message_id}")
+        ]])
+        await status.edit_text(
+            f"🎵 فایل آمادهٔ پخش است: {filename}\\n"
+            "تا وقتی روی دکمهٔ «▶️ پخش» نزنی، صدایی در ویس‌چت پخش نمی‌شود.",
+            reply_markup=keyboard,
         )
-        await status.edit_text("▶️ پخش فایل در ویس‌چت شروع شد.")
-    except httpx.HTTPStatusError as exc:
-        logger.warning("Voice media endpoint rejected upload: %s", exc.response.status_code)
-        await status.edit_text("❌ پخش شروع نشد؛ سرویس ویس فایل را نپذیرفت یا ویس‌چت فعال نیست.")
+    except Exception:
+        logger.exception("Telegram media preparation failed")
+        await status.edit_text("❌ آماده‌سازی فایل انجام نشد؛ دوباره فایل را ارسال کن.")
+
+
+async def uploaded_media_start_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    try:
+        _, raw_chat_id, raw_message_id = query.data.split(":", 2)
+        chat_id, message_id = int(raw_chat_id), int(raw_message_id)
+    except (ValueError, TypeError):
+        await query.answer("درخواست پخش معتبر نیست.", show_alert=True)
+        return
+    if not query.message or query.message.chat_id != chat_id or query.message.message_id != message_id:
+        await query.answer("این دکمه متعلق به گروه یا فایل دیگری است.", show_alert=True)
+        return
+    pending = context.application.bot_data.setdefault("pending_media", {})
+    item = pending.get((chat_id, message_id))
+    if not item:
+        await query.answer("فایل آماده‌شده منقضی شده؛ دوباره آن را ارسال کن.", show_alert=True)
+        return
+    await query.answer("درخواست پخش دریافت شد.")
+    await query.edit_message_text("⏳ با درخواست شما، پخش فایل در ویس‌چت در حال شروع است...")
+    try:
+        await telegram_media_request(chat_id, item["kind"], item["filename"], item["mime_type"],
+                                     item["payload"], item["duration"])
+        pending.pop((chat_id, message_id), None)
+        await query.message.reply_text("▶️ پخش فایل در ویس‌چت شروع شد.")
     except (httpx.HTTPError, RuntimeError):
-        logger.exception("Telegram media playback failed")
-        await status.edit_text("❌ پخش فایل انجام نشد؛ اتصال سرویس ویس یا تنظیمات آن را بررسی کنید.")
+        logger.exception("Explicit uploaded-media playback failed")
+        await query.message.reply_text("❌ پخش فایل انجام نشد؛ ویس‌چت و اتصال اکانت مکمل را بررسی کن.")
 
 
 def register_music_handlers(application: Application):
@@ -583,6 +630,12 @@ def register_music_handlers(application: Application):
     )
     application.add_handler(
         CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:-?\d+:\d+:\d+$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(music_start_callback, pattern=r"^music_start:-?\\d+:\\d+:\\d+$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(uploaded_media_start_callback, pattern=r"^uploaded_start:-?\\d+:\\d+$")
     )
     application.add_handler(
         CallbackQueryHandler(
