@@ -321,7 +321,10 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await message.reply_text("⛔ فقط مالک گروه می‌تواند مجوز موزیک بدهد یا لغو کند.")
             return
         target_id = message.reply_to_message.from_user.id
-        store = context.application.bot_data.setdefault("music_promoted_users", {})
+        store = context.application.bot_data.get("music_promoted_users")
+        if store is None:
+            store = _load_music_permissions()
+            context.application.bot_data["music_promoted_users"] = store
         key = str(message.chat_id)
         users = set(store.get(key, []))
         if command == "ترفیع موزیک":
