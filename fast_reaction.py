@@ -1,4 +1,4 @@
-# PULSE_FAST_REACTION_FIX: corrected asyncio import and handler registration parentheses.
+# PULSE_FAST_REACTION_FIX: verified handler parentheses; refresh Botkeep sync.
 import asyncio
 import html
 import logging
