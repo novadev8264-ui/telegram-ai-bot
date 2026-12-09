@@ -504,10 +504,25 @@ def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False):
             InlineKeyboardButton("⏹ توقف", callback_data=f"player:{chat_id}:stop"),
         ],
         [
-            InlineKeyboardButton("🔉 کم‌کردن صدا", callback_data=f"player:{chat_id}:volume_down"),
-            InlineKeyboardButton("🔊 زیادکردن صدا", callback_data=f"player:{chat_id}:volume_up"),
+            InlineKeyboardButton("⏪ ۳۰ ثانیه", callback_data=f"player:{chat_id}:seek_back"),
+            InlineKeyboardButton("۳۰ ثانیه ⏩", callback_data=f"player:{chat_id}:seek_forward"),
         ],
-        [InlineKeyboardButton("🔕 بی‌صدا" if not muted else "🔔 باصدا", callback_data=f"player:{chat_id}:mute" if not muted else f"player:{chat_id}:unmute")],
+        [
+            InlineKeyboardButton("🔉 صدا −", callback_data=f"player:{chat_id}:volume_down"),
+            InlineKeyboardButton("🔊 صدا +", callback_data=f"player:{chat_id}:volume_up"),
+            InlineKeyboardButton("🔕" if not muted else "🔔", callback_data=f"player:{chat_id}:mute" if not muted else f"player:{chat_id}:unmute"),
+        ],
+        [
+            InlineKeyboardButton("🐢 سرعت −", callback_data=f"player:{chat_id}:speed_down"),
+            InlineKeyboardButton("🐇 سرعت +", callback_data=f"player:{chat_id}:speed_up"),
+            InlineKeyboardButton("↩️ سرعت عادی", callback_data=f"player:{chat_id}:speed_reset"),
+        ],
+        [
+            InlineKeyboardButton("🎚 عادی", callback_data=f"player:{chat_id}:eq_flat"),
+            InlineKeyboardButton("🔊 بیس", callback_data=f"player:{chat_id}:eq_bass"),
+            InlineKeyboardButton("🎤 صدا", callback_data=f"player:{chat_id}:eq_vocal"),
+            InlineKeyboardButton("✨ زیر", callback_data=f"player:{chat_id}:eq_treble"),
+        ],
     ])
 
 
@@ -608,6 +623,19 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
             text, paused, muted = "🔕 صدا بی‌صدا شد.", False, True
         elif action == "unmute":
             text, paused, muted = "🔔 صدا دوباره وصل شد.", False, False
+        elif action == "seek_back":
+            text, paused, muted = "⏪ ۳۰ ثانیه به عقب رفت.", False, False
+        elif action == "seek_forward":
+            text, paused, muted = "⏩ ۳۰ ثانیه جلو رفت.", False, False
+        elif action == "speed_up":
+            text, paused, muted = f"🐇 سرعت پخش: {result.get('speed', '—')}×", False, False
+        elif action == "speed_down":
+            text, paused, muted = f"🐢 سرعت پخش: {result.get('speed', '—')}×", False, False
+        elif action == "speed_reset":
+            text, paused, muted = "↩️ سرعت پخش به حالت عادی برگشت.", False, False
+        elif action.startswith("eq_"):
+            labels = {"eq_flat": "عادی", "eq_bass": "بیس", "eq_treble": "زیر", "eq_vocal": "صدای خواننده"}
+            text, paused, muted = f"🎚 اکولایزر روی حالت {labels[action]} تنظیم شد.", False, False
         else:
             return
         await query.edit_message_reply_markup(reply_markup=_player_keyboard(chat_id, paused, muted))
