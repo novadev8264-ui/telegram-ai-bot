@@ -5,6 +5,7 @@ Jamendo provides artist-authorized streams and per-track licensing metadata;
 this module never substitutes an unrelated cover/remix when an exact match
 cannot be established.
 """
+import asyncio
 import logging
 import os
 import re
