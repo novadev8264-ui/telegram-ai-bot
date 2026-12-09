@@ -681,7 +681,7 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict,
                     message_id=message_id,
                     text=panel,
                     parse_mode="HTML",
-                    reply_markup=_player_keyboard(chat_id, paused, muted, result.get("speed", 1.0), result.get("eq", "flat")),
+                    reply_markup=_player_keyboard(chat_id, paused, muted, result.get("speed", 1.0), result.get("eq", "flat"), bool(eq_menu_state and eq_menu_state.get(chat_id, False))),
                 )
         except Exception as exc:
             # The panel may have been closed/deleted; stop updating without stopping playback.
