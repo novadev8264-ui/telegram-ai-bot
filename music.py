@@ -343,6 +343,44 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await message.reply_text(response)
         return
 
+    if command == "بستن پنل":
+        state = context.application.bot_data.setdefault("music_player_state", {}).get(message.chat_id)
+        if not state:
+            await message.reply_text("▪️ پنل فعالی برای بستن وجود ندارد.")
+            return
+        task = context.application.bot_data.setdefault("music_player_tasks", {}).pop(message.chat_id, None)
+        if task and not task.done():
+            task.cancel()
+        try:
+            await context.bot.edit_message_reply_markup(chat_id=message.chat_id, message_id=state["panel_message_id"], reply_markup=None)
+            await message.reply_text("✅ پنل بسته شد؛ پخش آهنگ ادامه دارد. برای نمایش دوباره بنویس «بازکردن پنل».")
+        except Exception:
+            logger.exception("Could not close player panel")
+            await message.reply_text("❌ بستن پنل انجام نشد؛ ممکن است پیام پنل حذف شده باشد.")
+        return
+
+    if command == "بازکردن پنل":
+        state = context.application.bot_data.setdefault("music_player_state", {}).get(message.chat_id)
+        if not state:
+            await message.reply_text("▪️ اطلاعات پنل فعالی موجود نیست؛ ابتدا یک آهنگ پخش کن.")
+            return
+        try:
+            track = state["track"]
+            panel = await _send_player_panel(context.bot, message.chat_id, state["panel_text"], _player_keyboard(message.chat_id), context)
+            state["panel_message_id"] = panel.message_id
+            tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+            old_task = tasks.get(message.chat_id)
+            if old_task and not old_task.done():
+                old_task.cancel()
+            tasks[message.chat_id] = context.application.create_task(
+                _player_progress_loop(context.bot, message.chat_id, panel.message_id, track, _get_player_media(context).get("type"))
+            )
+            await message.reply_text("✅ پنل دوباره نمایش داده شد؛ پخش بدون توقف ادامه دارد.")
+        except Exception:
+            logger.exception("Could not reopen player panel")
+            await message.reply_text("❌ بازکردن پنل انجام نشد.")
+        return
+
     text_controls = {
         "مکث": "pause", "ادامه": "resume",
         "توقف": "stop", "اتمام": "stop",
