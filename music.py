@@ -455,6 +455,10 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if command in {"پخش", "پخش ویدیو", "پخش فیلم"}:
         target = message.reply_to_message
         if not target:
+            # A bare "پخش" without a reply is intentionally a no-op.
+            # "پخش <name>" is handled by the search block below.
+            if command == "پخش":
+                return
             await message.reply_text("برای استفاده از این دستور، روی پیام آهنگ یا ویدیو ریپلای کن.")
             return
         if not await _music_user_allowed(update, context):
