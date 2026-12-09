@@ -29,7 +29,7 @@ class PlayRequest(BaseModel):
     voice: str = Field(default="female", pattern="^(female|male)$")
 
 
-MusicPlayRequest(BaseModel):
+class MusicPlayRequest(BaseModel):
     chat_id: int
     track_id: str = Field(pattern=r"^\d{1,12}$")
     duration: int = Field(ge=1, le=1800)
