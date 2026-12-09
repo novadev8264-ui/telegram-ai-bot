@@ -156,7 +156,7 @@ def _instagram_post_from_text(text: str):
     """Recognize public Instagram post/Reel links without scraping media."""
     from urllib.parse import urlsplit
 
-    match = re.search(r"https?://(?:www\\.)?instagram\\.com/[^\\s<>]+", text or "", flags=re.IGNORECASE)
+    match = re.search(r"https?://(?:www\.)?instagram\.com/[^\s<>]+", text or "", flags=re.IGNORECASE)
     if not match:
         return None
 
@@ -196,7 +196,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             [InlineKeyboardButton("📲 باز کردن پست اینستاگرام", url=instagram_post["url"])]
         ])
         await message.reply_text(
-            f"🔗 لینک شناسایی شد: {instagram_post['kind']}\\n\\n"
+            f"🔗 لینک شناسایی شد: {instagram_post['kind']}\n\n"
             "این لینک را تشخیص دادم؛ اما اینستاگرام فایل پخش مستقیم در اختیار ربات نمی‌گذارد. "
             "بنابراین فعلاً می‌توانم لینک عمومی را باز کنم، نه اینکه بدون دسترسی رسمی و مجاز "
             "ویدئوی آن را داخل کال پخش کنم.",
@@ -205,7 +205,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
         )
         return
 
-    match = re.match(r"^\\s*(?:پخش|آهنگ)\\s+(.+?)\\s*$", message.text, flags=re.IGNORECASE)
+    match = re.match(r"^\s*(?:پخش|آهنگ)\s+(.+?)\s*$", message.text, flags=re.IGNORECASE)
     if match:
         await _search_and_show(update, context, match.group(1))
 
