@@ -1055,6 +1055,16 @@ async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_T
 
 
 async def uploaded_media_start_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Legacy inline buttons must never start uploaded-media playback.
+    # The only supported upload playback path is an explicit reply command.
+    query = update.callback_query
+    if query:
+        await query.answer(
+            "برای پخش، روی پیام فایل ریپلای کن و دستور «پخش» را بفرست.",
+            show_alert=True,
+        )
+    return
+
     query = update.callback_query
     try:
         _, raw_chat_id, raw_message_id = query.data.split(":", 2)
@@ -1100,9 +1110,6 @@ def register_music_handlers(application: Application):
     )
     application.add_handler(
         CallbackQueryHandler(music_start_callback, pattern=r"^music_start:-?\d+:\d+:\d+$")
-    )
-    application.add_handler(
-        CallbackQueryHandler(uploaded_media_start_callback, pattern=r"^uploaded_start:-?\d+:\d+$")
     )
     application.add_handler(
         CallbackQueryHandler(
