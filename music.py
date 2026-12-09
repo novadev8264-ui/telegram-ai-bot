@@ -1048,38 +1048,10 @@ async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_T
             await message.reply_text("عکس پلیر تنظیم شد" if expected == "photo" else "گیف پلیر تنظیم شد")
             return
 
-    info = _telegram_media_info(message)
-    if not info:
-        return
-    kind, media, filename, duration = info
-    if int(getattr(media, "file_size", 0) or 0) > MAX_TELEGRAM_MEDIA_BYTES:
-        await message.reply_text("حجم فایل بیشتر از سقف ۲۰ مگابایت است؛ لطفاً فایل کوچک‌تری بفرست.")
-        return
-    status = await message.reply_text("📥 فایل دریافت شد؛ برای پخش در ویس‌چت باید دکمهٔ «▶️ پخش» را بزنی.")
-    try:
-        telegram_file = await context.bot.get_file(media.file_id)
-        payload = bytes(await telegram_file.download_as_bytearray())
-        if not payload or len(payload) > MAX_TELEGRAM_MEDIA_BYTES:
-            raise RuntimeError("MEDIA_SIZE_INVALID")
-        pending = context.application.bot_data.setdefault("pending_media", {})
-        while len(pending) >= 5:
-            pending.pop(next(iter(pending)))
-        pending[(message.chat_id, status.message_id)] = {
-            "chat_id": message.chat_id, "kind": kind, "filename": filename,
-            "mime_type": getattr(media, "mime_type", "") or "",
-            "payload": payload, "duration": duration,
-        }
-        keyboard = InlineKeyboardMarkup([[
-            InlineKeyboardButton("▶️ پخش", callback_data=f"uploaded_start:{message.chat_id}:{status.message_id}")
-        ]])
-        await status.edit_text(
-            f"🎵 فایل آمادهٔ پخش است: {filename}\n"
-            "تا وقتی روی دکمهٔ «▶️ پخش» نزنی، صدایی در ویس‌چت پخش نمی‌شود.",
-            reply_markup=keyboard,
-        )
-    except Exception:
-        logger.exception("Telegram media preparation failed")
-        await status.edit_text("❌ آماده‌سازی فایل انجام نشد؛ دوباره فایل را ارسال کن.")
+    # Ordinary audio/video uploads are passive: never prepare or start playback
+    # merely because the bot sees a media message. Playback happens only when a
+    # user replies to that message with one of the explicit play commands.
+    return
 
 
 async def uploaded_media_start_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
