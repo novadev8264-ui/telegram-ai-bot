@@ -8,12 +8,12 @@ from pathlib import Path
 
 import edge_tts
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 from pytgcalls import PyTgCalls
-from pytgcalls.types import MediaStream
+from pytgcalls.types import AudioQuality, MediaStream, VideoQuality
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("PULSE.VOICE")
@@ -199,3 +199,77 @@ async def play_music(
         finally:
             if audio_path:
                 audio_path.unlink(missing_ok=True)
+
+
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac", ".webm"}
+VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
+
+
+@app.post("/media/play")
+async def play_uploaded_media(
+    request: Request,
+    x_voice_key: str | None = Header(default=None),
+    x_chat_id: str | None = Header(default=None),
+    x_media_kind: str | None = Header(default=None),
+    x_media_filename: str | None = Header(default=None),
+    x_media_content_type: str | None = Header(default=None),
+    x_media_duration: str | None = Header(default="0"),
+):
+    """Receive a bounded Telegram upload and play it in the group's active call."""
+    verify_key(x_voice_key)
+    if voice_calls is None:
+        raise HTTPException(status_code=503, detail="Voice account is not connected")
+    try:
+        chat_id = int(x_chat_id or "")
+        duration = max(0, min(int(x_media_duration or "0"), 1800))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid chat or duration")
+    if x_media_kind not in {"audio", "video"}:
+        raise HTTPException(status_code=400, detail="Unsupported media kind")
+
+    # Only allow known media extensions; never accept paths from the caller.
+    import re
+    from pathlib import PurePosixPath
+    filename = (x_media_filename or "upload").replace("\\", "/").split("/")[-1]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", filename):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    suffix = PurePosixPath(filename).suffix.lower()
+    allowed = VIDEO_EXTENSIONS if x_media_kind == "video" else AUDIO_EXTENSIONS
+    if suffix not in allowed:
+        raise HTTPException(status_code=415, detail="Unsupported media extension")
+
+    payload = bytearray()
+    async for chunk in request.stream():
+        payload.extend(chunk)
+        if len(payload) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Media file exceeds 20 MB")
+    if len(payload) < 256:
+        raise HTTPException(status_code=400, detail="Media file is empty or invalid")
+
+    media_path = None
+    async with play_lock:
+        try:
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp:
+                media_path = Path(temp.name)
+                temp.write(payload)
+            if x_media_kind == "video":
+                stream = MediaStream(str(media_path), AudioQuality.HIGH, VideoQuality.HD_720p)
+            else:
+                stream = MediaStream(str(media_path), video_flags=MediaStream.Flags.IGNORE)
+            await voice_calls.play(chat_id, stream)
+            cleanup_after = (duration if duration else 1800) + 60
+            asyncio.create_task(cleanup_audio(media_path, cleanup_after))
+            media_path = None
+            return {
+                "ok": True,
+                "message": f"{x_media_kind.title()} playback started",
+                "chat_id": chat_id,
+                "duration": duration,
+            }
+        except Exception as exc:
+            logger.exception("Uploaded media playback failed")
+            raise HTTPException(status_code=502, detail=f"Playback failed: {type(exc).__name__}")
+        finally:
+            if media_path:
+                media_path.unlink(missing_ok=True)
