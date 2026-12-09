@@ -35,8 +35,8 @@ async def pulse_ping_command(
 
     send_started = time.perf_counter()
     bot_message = await message.reply_text(
-        "🎆 ربات اصلی اکنون آنلاین می باشد .\\n"
-        "↓ زمان دریافت : در حال محاسبه\\n"
+        "⭐ ربات اصلی اکنون آنلاین می باشد .\n"
+        "↓ زمان دریافت : در حال محاسبه\n"
         "↑ زمان ارسال : در حال محاسبه"
     )
     send_duration = time.perf_counter() - send_started
@@ -45,8 +45,8 @@ async def pulse_ping_command(
     )
     try:
         await bot_message.edit_text(
-            "🎆 ربات اصلی اکنون آنلاین می باشد .\\n"
-            f"↓ زمان دریافت : {receive_label}\\n"
+            "⭐ ربات اصلی اکنون آنلاین می باشد .\n"
+            f"↓ زمان دریافت : {receive_label}\n"
             f"↑ زمان ارسال : {send_duration:.3f}"
         )
     except Exception:
