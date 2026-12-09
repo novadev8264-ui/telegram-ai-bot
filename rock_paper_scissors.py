@@ -134,7 +134,6 @@ async def rps_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def rps_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
 
     data = query.data.split(":")
     if len(data) < 3:
@@ -150,6 +149,8 @@ async def rps_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not query.message or query.message.chat_id != game.get("chat_id"):
         await query.answer("این بازی متعلق به گروه دیگری است.", show_alert=True)
         return
+
+    await query.answer()
 
     if action == "help":
         await query.message.reply_text(
