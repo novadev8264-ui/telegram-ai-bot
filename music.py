@@ -523,7 +523,7 @@ async def _start_track_from_message(update: Update, context: ContextTypes.DEFAUL
         panel_media_type = _get_player_media(context).get("type")
     except Exception:
         logger.exception("Could not send player media panel; falling back to text")
-        panel = await message.reply_text(panel_text, reply_markup=_player_keyboard(chat_id))
+        panel = await message.reply_text(panel_text, parse_mode="HTML", reply_markup=_player_keyboard(chat_id))
         panel_media_type = None
     player_state = context.application.bot_data.setdefault("music_player_state", {})
     player_state[chat_id] = {
