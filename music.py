@@ -449,11 +449,17 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 media_store.update({"type": "photo", "file_id": target.photo[-1].file_id})
                 success = "عکس پلیر تنظیم شد"
             else:
-                if not target.animation:
-                    await message.reply_text("برای تنظیم گیف، باید روی پیامِ حاوی GIF ریپلای کنی.")
+                gif_file = target.animation
+                if not gif_file and target.document:
+                    mime = (target.document.mime_type or "").lower()
+                    file_name = (target.document.file_name or "").lower()
+                    if mime == "image/gif" or file_name.endswith(".gif"):
+                        gif_file = target.document
+                if not gif_file:
+                    await message.reply_text("برای تنظیم گیف، روی پیامِ حاوی GIF ریپلای کن؛ گیف ارسالی به‌صورت فایل هم پشتیبانی می‌شود.")
                     return
                 media_store.clear()
-                media_store.update({"type": "animation", "file_id": target.animation.file_id})
+                media_store.update({"type": "animation", "file_id": gif_file.file_id})
                 success = "گیف پلیر تنظیم شد"
         else:
             expected = "photo" if command == "حذف عکس پلیر" else "animation"
