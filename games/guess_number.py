@@ -33,6 +33,13 @@ MAX_NUMBER = 20
 MIN_PLAYERS = 2
 
 
+async def _ensure_game_chat(query, game):
+    if not query.message or query.message.chat_id != game.get("chat_id"):
+        await query.answer("این بازی متعلق به گروه دیگری است.", show_alert=True)
+        return False
+    return True
+
+
 # =================================
 # لینک پروفایل بازیکن
 # =================================
@@ -185,7 +192,7 @@ async def guess_number_command(
         )
         return
 
-    game = create_game("guess_number", user)
+    game = create_game("guess_number", user, message.chat_id)
 
     success, result = await join_game(game["id"], user)
 
@@ -222,6 +229,8 @@ async def guess_join_callback(
             "این بازی پیدا نشد.",
             show_alert=True,
         )
+        return
+    if not await _ensure_game_chat(query, game):
         return
 
     success, result = await join_game(
@@ -264,6 +273,8 @@ async def guess_players_callback(
             show_alert=True,
         )
         return
+    if not await _ensure_game_chat(query, game):
+        return
 
     players = list(game["players"].values())
 
@@ -300,6 +311,8 @@ async def guess_start_callback(
             "بازی پیدا نشد.",
             show_alert=True,
         )
+        return
+    if not await _ensure_game_chat(query, game):
         return
 
     if query.from_user.id != game["owner_id"]:
@@ -382,6 +395,8 @@ async def guess_number_callback(
             "این بازی پیدا نشد.",
             show_alert=True,
         )
+        return
+    if not await _ensure_game_chat(query, game):
         return
 
     if game["status"] != "playing":
