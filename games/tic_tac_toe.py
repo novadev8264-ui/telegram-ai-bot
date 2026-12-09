@@ -29,6 +29,13 @@ logger = logging.getLogger("PULSE.GAMES.TICTACTOE")
 
 MIN_PLAYERS = 2
 
+
+async def _ensure_game_chat(query, game):
+    if not query.message or query.message.chat_id != game.get("chat_id"):
+        await query.answer("این بازی متعلق به گروه دیگری است.", show_alert=True)
+        return False
+    return True
+
 WIN_LINES = [
     (0, 1, 2),
     (3, 4, 5),
@@ -153,7 +160,7 @@ async def tictactoe_command(
         await message.reply_text("این بازی فقط داخل گروه اجرا می‌شود.")
         return
 
-    game = create_game("tic_tac_toe", user)
+    game = create_game("tic_tac_toe", user, message.chat_id)
 
     success, result = await join_game(game["id"], user)
 
@@ -177,6 +184,10 @@ async def join_callback(
     query = update.callback_query
     user = query.from_user
     game_id = query.data.split(":", 1)[1]
+
+    game = get_game(game_id)
+    if not game or not await _ensure_game_chat(query, game):
+        return
 
     success, result = await join_game(game_id, user)
 
@@ -203,6 +214,8 @@ async def players_callback(
 
     if not game:
         await query.answer("این بازی پیدا نشد.", show_alert=True)
+        return
+    if not await _ensure_game_chat(query, game):
         return
 
     lines = ["👥 بازیکنان بازی دوز:", ""]
@@ -231,6 +244,8 @@ async def start_callback(
 
     if not game:
         await query.answer("این بازی پیدا نشد.", show_alert=True)
+        return
+    if not await _ensure_game_chat(query, game):
         return
 
     if game["owner_id"] != user.id:
@@ -295,6 +310,8 @@ async def move_callback(
 
     if not game or game["status"] != "playing":
         await query.answer("این بازی فعال نیست.", show_alert=True)
+        return
+    if not await _ensure_game_chat(query, game):
         return
 
     if user.id not in game["players"]:
