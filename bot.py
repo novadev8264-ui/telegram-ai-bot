@@ -56,8 +56,10 @@ async def pulse_ping_command(
     voice_key = os.getenv("VOICE_API_KEY", "").strip()
 
     if not voice_url or not voice_key:
-        await bot_message.edit_text(
-            "🎆 ربات اصلی آنلاین است؛ 🔴 ارتباط با PULSE ACCOUNT تنظیم نشده است."
+        await message.reply_text(
+            "• ربات مکمل اکنون آنلاین نمی باشد .\n"
+            "↓ زمان دریافت : نامشخص\n"
+            "↑ زمان ارسال : نامشخص"
         )
         return
 
@@ -77,18 +79,24 @@ async def pulse_ping_command(
                 response.status_code,
                 response.text[:500],
             )
-            await bot_message.edit_text(
-                "🎆 ربات اصلی آنلاین است؛ 🔴 پیام PULSE ACCOUNT ارسال نشد. لاگ سرویس اکانت را بررسی کن."
+            await message.reply_text(
+                "• ربات مکمل اکنون آنلاین نمی باشد .\n"
+                "↓ زمان دریافت : نامشخص\n"
+                "↑ زمان ارسال : نامشخص"
             )
     except httpx.RequestError:
         logger.exception("Could not reach PULSE ACCOUNT ping endpoint")
-        await bot_message.edit_text(
-            "🎆 ربات اصلی آنلاین است؛ 🔴 اتصال به PULSE ACCOUNT برقرار نشد."
+        await message.reply_text(
+            "• ربات مکمل اکنون آنلاین نمی باشد .\n"
+            "↓ زمان دریافت : نامشخص\n"
+            "↑ زمان ارسال : نامشخص"
         )
     except Exception:
         logger.exception("Unexpected PULSE ping error")
-        await bot_message.edit_text(
-            "🎆 ربات اصلی آنلاین است؛ 🔴 هنگام اجرای پینگ خطای غیرمنتظره رخ داد."
+        await message.reply_text(
+            "• ربات مکمل اکنون آنلاین نمی باشد .\n"
+            "↓ زمان دریافت : نامشخص\n"
+            "↑ زمان ارسال : نامشخص"
         )
 
 def register_pulse_test(application):
