@@ -509,3 +509,9 @@ def register_music_handlers(application: Application):
     application.add_handler(
         CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:\d+$")
     )
+    application.add_handler(
+        CallbackQueryHandler(
+            player_control_callback,
+            pattern=r"^player:-?\d+:(pause|resume|stop|volume_up|volume_down|mute|unmute)$",
+        )
+    )
