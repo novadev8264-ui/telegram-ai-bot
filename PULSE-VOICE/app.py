@@ -458,8 +458,8 @@ async def ping_account(
         receive_duration = loop.time() - receive_started
 
         text = (
-            "• ربات مکمل اکنون آنلاین می باشد .\\n"
-            "↓ زمان دریافت : در حال محاسبه\\n"
+            "• ربات مکمل اکنون آنلاین می باشد .\n"
+            "↓ زمان دریافت : در حال محاسبه\n"
             "↑ زمان ارسال : در حال محاسبه"
         )
         send_started = loop.time()
@@ -467,8 +467,8 @@ async def ping_account(
         send_duration = loop.time() - send_started
 
         final_text = (
-            "• ربات مکمل اکنون آنلاین می باشد .\\n"
-            f"↓ زمان دریافت : {receive_duration:.3f}\\n"
+            "• ربات مکمل اکنون آنلاین می باشد .\n"
+            f"↓ زمان دریافت : {receive_duration:.3f}\n"
             f"↑ زمان ارسال : {send_duration:.3f}"
         )
         await telegram_client.edit_message(request.chat_id, sent_message.id, final_text)
