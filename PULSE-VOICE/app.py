@@ -29,7 +29,7 @@ class PlayRequest(BaseModel):
     voice: str = Field(default="female", pattern="^(female|male)$")
 
 
-class MusicPlayRequest(BaseModel):
+cPlayRequest(BaseModel):
     chat_id: int
     track_id: str = Field(pattern=r"^\d{1,12}$")
     duration: int = Field(ge=1, le=1800)
@@ -188,7 +188,16 @@ async def play_music(
                 int(request.chat_id),
                 MediaStream(str(audio_path), video_flags=MediaStream.Flags.IGNORE),
             )
-            asyncio.create_task(cleanup_audio(audio_path, request.duration + 45))
+            _music_playback[int(request.chat_id)] = {
+                "path": audio_path,
+                "duration": int(request.duration),
+                "position": 0.0,
+                "started_at": asyncio.get_running_loop().time(),
+                "paused_at": None,
+                "speed": 1.0,
+                "eq": "flat",
+            }
+            asyncio.create_task(cleanup_audio(audio_path, request.duration + 120))
             audio_path = None
             return {"ok": True, "message": "Music playback started", "track_id": request.track_id}
         except HTTPException:
@@ -204,13 +213,45 @@ async def play_music(
 
 class MusicControlRequest(BaseModel):
     chat_id: int
-    action: str = Field(pattern="^(pause|resume|stop|volume_up|volume_down|mute|unmute|status)$")
-    volume: int | None = Field(default=None, ge=0, le=200)
+    action: str = Field(pattern="^(pause|resume|stop|volume_up|volume_down|mute|unmute|status|seek_back|seek_forward|speed_up|speed_down|speed_reset|eq_flat|eq_bass|eq_treble|eq_vocal)$")
 
 
 _music_volumes = {}
 _music_muted = {}
 _music_previous_volumes = {}
+_music_playback = {}
+
+
+def _music_stream(state):
+    ffmpeg_parameters = []
+    position = max(0.0, float(state.get("position", 0.0)))
+    if position:
+        ffmpeg_parameters.extend(["-ss", f"{position:.3f}"])
+    filters = []
+    speed = float(state.get("speed", 1.0))
+    if speed != 1.0:
+        filters.append(f"atempo={speed:.2f}")
+    eq = state.get("eq", "flat")
+    eq_filters = {
+        "bass": "equalizer=f=100:t=q:w=1:g=5",
+        "treble": "equalizer=f=8000:t=q:w=1:g=4",
+        "vocal": "equalizer=f=2500:t=q:w=1:g=3",
+    }
+    if eq in eq_filters:
+        filters.append(eq_filters[eq])
+    if filters:
+        ffmpeg_parameters.extend(["-filter:a", ",".join(filters)])
+    return MediaStream(
+        str(state["path"]),
+        video_flags=MediaStream.Flags.IGNORE,
+        ffmpeg_parameters=ffmpeg_parameters or None,
+    )
+
+
+async def _restart_music_stream(chat_id: int, state):
+    await voice_calls.play(chat_id, _music_stream(state))
+    state["started_at"] = asyncio.get_running_loop().time()
+    state["paused_at"] = None
 
 
 @app.post("/music/control")
@@ -222,55 +263,92 @@ async def music_control(
     if voice_calls is None:
         raise HTTPException(status_code=503, detail="Voice account is not connected")
     chat_id = int(request.chat_id)
+    state = _music_playback.get(chat_id)
     try:
         if request.action == "pause":
             await voice_calls.pause(chat_id)
+            if state and state.get("paused_at") is None:
+                now = asyncio.get_running_loop().time()
+                state["position"] += max(0.0, now - state["started_at"]) * state.get("speed", 1.0)
+                state["paused_at"] = now
             return {"ok": True, "action": "paused"}
         if request.action == "resume":
             await voice_calls.resume(chat_id)
+            if state and state.get("paused_at") is not None:
+                state["started_at"] = asyncio.get_running_loop().time()
+                state["paused_at"] = None
             return {"ok": True, "action": "resumed"}
         if request.action == "stop":
             await voice_calls.leave_call(chat_id)
+            _music_playback.pop(chat_id, None)
             _music_volumes.pop(chat_id, None)
             _music_muted.pop(chat_id, None)
             _music_previous_volumes.pop(chat_id, None)
             return {"ok": True, "action": "stopped"}
-        if request.action == "volume_up":
-            current = _music_volumes.get(chat_id, 100)
-            value = min(200, current + 10)
-            await voice_calls.change_volume_call(chat_id, value)
-            _music_volumes[chat_id] = value
-            return {"ok": True, "action": "volume", "volume": value}
-        if request.action == "volume_down":
-            current = _music_volumes.get(chat_id, 100)
-            value = max(0, current - 10)
-            await voice_calls.change_volume_call(chat_id, value)
-            _music_volumes[chat_id] = value
-            return {"ok": True, "action": "volume", "volume": value}
-        if request.action == "mute":
-            if not _music_muted.get(chat_id, False):
-                current = _music_volumes.get(chat_id, 100)
-                _music_previous_volumes[chat_id] = current
-                await voice_calls.change_volume_call(chat_id, 0)
-                _music_volumes[chat_id] = 0
+        if request.action in {"volume_up", "volume_down", "mute", "unmute"}:
+            if request.action == "volume_up":
+                value = min(200, _music_volumes.get(chat_id, 100) + 10)
+            elif request.action == "volume_down":
+                value = max(0, _music_volumes.get(chat_id, 100) - 10)
+            elif request.action == "mute":
+                if not _music_muted.get(chat_id, False):
+                    _music_previous_volumes[chat_id] = _music_volumes.get(chat_id, 100)
+                value = 0
                 _music_muted[chat_id] = True
-            return {"ok": True, "action": "muted"}
-        if request.action == "unmute":
-            if _music_muted.get(chat_id, False):
+            else:
                 value = _music_previous_volumes.get(chat_id, 100)
-                await voice_calls.change_volume_call(chat_id, value)
-                _music_volumes[chat_id] = value
                 _music_muted[chat_id] = False
-            return {"ok": True, "action": "unmuted", "volume": _music_volumes.get(chat_id, 100)}
+            await voice_calls.change_volume_call(chat_id, value)
+            _music_volumes[chat_id] = value
+            return {"ok": True, "action": request.action, "volume": value, "muted": _music_muted.get(chat_id, False)}
         if request.action == "status":
-            current_time = await voice_calls.time(chat_id)
+            if not state:
+                raise HTTPException(status_code=404, detail="No active music playback")
+            now = state.get("paused_at") or asyncio.get_running_loop().time()
+            position = state["position"]
+            if state.get("paused_at") is None:
+                position += max(0.0, now - state["started_at"]) * state.get("speed", 1.0)
             return {
-                "ok": True,
-                "action": "status",
-                "position": current_time,
+                "ok": True, "action": "status",
+                "position": min(float(state["duration"]), position),
+                "duration": state["duration"],
+                "speed": state.get("speed", 1.0),
+                "eq": state.get("eq", "flat"),
                 "volume": _music_volumes.get(chat_id, 100),
                 "muted": _music_muted.get(chat_id, False),
+                "paused": state.get("paused_at") is not None,
             }
+        if not state:
+            raise HTTPException(status_code=404, detail="No active music playback")
+        now = state.get("paused_at") or asyncio.get_running_loop().time()
+        current = state["position"]
+        if state.get("paused_at") is None:
+            current += max(0.0, now - state["started_at"]) * state.get("speed", 1.0)
+        if request.action == "seek_back":
+            state["position"] = max(0.0, current - 30.0)
+        elif request.action == "seek_forward":
+            state["position"] = min(float(state["duration"]), current + 30.0)
+        elif request.action == "speed_up":
+            state["speed"] = min(2.0, round(state.get("speed", 1.0) + 0.1, 2))
+        elif request.action == "speed_down":
+            state["speed"] = max(0.5, round(state.get("speed", 1.0) - 0.1, 2))
+        elif request.action == "speed_reset":
+            state["speed"] = 1.0
+        elif request.action == "eq_flat":
+            state["eq"] = "flat"
+        elif request.action == "eq_bass":
+            state["eq"] = "bass"
+        elif request.action == "eq_treble":
+            state["eq"] = "treble"
+        elif request.action == "eq_vocal":
+            state["eq"] = "vocal"
+        if state.get("paused_at") is not None:
+            # Keep the selected seek/effects ready; resume restarts from this position.
+            return {"ok": True, "action": request.action, "position": state["position"], "speed": state["speed"], "eq": state["eq"]}
+        await _restart_music_stream(chat_id, state)
+        return {"ok": True, "action": request.action, "position": state["position"], "speed": state["speed"], "eq": state["eq"]}
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception("Music control failed: %s", request.action)
         raise HTTPException(status_code=502, detail=f"Music control failed: {type(exc).__name__}")
