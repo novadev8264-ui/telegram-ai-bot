@@ -403,7 +403,6 @@ def register_fast_reaction_handlers(application: Application):
         ),
         group=2,
     )
-    )
 
     application.add_handler(
         CallbackQueryHandler(
