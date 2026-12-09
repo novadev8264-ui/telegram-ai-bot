@@ -334,6 +334,22 @@ def _instagram_post_from_text(text: str):
     }
 
 
+def _player_media_file_id(message, expected):
+    if not message:
+        return None
+    if expected == "photo" and message.photo:
+        return message.photo[-1].file_id
+    if expected == "animation":
+        media = message.animation
+        if not media and message.document:
+            mime = (message.document.mime_type or "").lower()
+            filename = (message.document.file_name or "").lower()
+            if mime == "image/gif" or filename.endswith(".gif"):
+                media = message.document
+        return media.file_id if media else None
+    return None
+
+
 async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     if not message or not message.text:
@@ -433,48 +449,43 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if command in {"تنظیم عکس پلیر", "تنظیم گیف پلیر", "حذف عکس پلیر", "حذف گیف پلیر"}:
         user_id = update.effective_user.id if update.effective_user else 0
         if user_id != BOT_CREATOR_ID:
-            await message.reply_text("⛔ فقط سازنده ربات اجازه تغییر عکس و گیف پلیر را دارد.")
+            await message.reply_text("⛔ فقط مالک اصلی ربات اجازه تغییر عکس و گیف پلیر را دارد.")
             return
         media_store = _get_player_media(context)
         target = message.reply_to_message
         if command.startswith("تنظیم "):
-            if not target:
-                await message.reply_text("ابتدا عکس یا گیف را بفرست، سپس روی همان پیام ریپلای کن و دستور تنظیم را بنویس.")
-                return
-            if command == "تنظیم عکس پلیر":
-                if not target.photo:
-                    await message.reply_text("برای تنظیم عکس، باید روی پیامِ حاوی عکس ریپلای کنی.")
-                    return
+            expected = "photo" if command == "تنظیم عکس پلیر" else "animation"
+            file_id = _player_media_file_id(target, expected) if target else None
+            if file_id:
                 media_store.clear()
-                media_store.update({"type": "photo", "file_id": target.photo[-1].file_id})
-                success = "عکس پلیر تنظیم شد"
-            else:
-                gif_file = target.animation
-                if not gif_file and target.document:
-                    mime = (target.document.mime_type or "").lower()
-                    file_name = (target.document.file_name or "").lower()
-                    if mime == "image/gif" or file_name.endswith(".gif"):
-                        gif_file = target.document
-                if not gif_file:
-                    await message.reply_text("برای تنظیم گیف، روی پیامِ حاوی GIF ریپلای کن؛ گیف ارسالی به‌صورت فایل هم پشتیبانی می‌شود.")
+                media_store.update({"type": expected, "file_id": file_id})
+                try:
+                    _save_player_media(media_store)
+                except OSError:
+                    logger.exception("Could not persist player media settings")
+                    await message.reply_text("❌ ذخیره تنظیمات پلیر انجام نشد؛ فضای ذخیره‌سازی میزبان را بررسی کن.")
                     return
-                media_store.clear()
-                media_store.update({"type": "animation", "file_id": gif_file.file_id})
-                success = "گیف پلیر تنظیم شد"
-        else:
-            expected = "photo" if command == "حذف عکس پلیر" else "animation"
-            if media_store.get("type") != expected:
-                await message.reply_text("این نوع رسانه برای پلیر تنظیم نشده است.")
+                context.application.bot_data.setdefault("player_media_pending", {}).pop((message.chat_id, user_id), None)
+                await message.reply_text("عکس پلیر تنظیم شد" if expected == "photo" else "گیف پلیر تنظیم شد")
                 return
-            media_store.clear()
-            success = "عکس پلیر حذف شد" if expected == "photo" else "گیف پلیر حذف شد"
+            if target:
+                await message.reply_text("پیام ریپلای‌شده با نوع درخواستی مطابقت ندارد؛ برای عکس، عکس و برای گیف، GIF بفرست.")
+                return
+            context.application.bot_data.setdefault("player_media_pending", {})[(message.chat_id, user_id)] = expected
+            await message.reply_text("حالا " + ("عکس" if expected == "photo" else "گیف") + " موردنظر را همین‌جا بفرست تا برای پنل پلیر ذخیره کنم.")
+            return
+        expected = "photo" if command == "حذف عکس پلیر" else "animation"
+        if media_store.get("type") != expected:
+            await message.reply_text("این نوع رسانه برای پلیر تنظیم نشده است.")
+            return
+        media_store.clear()
         try:
             _save_player_media(media_store)
         except OSError:
             logger.exception("Could not persist player media settings")
-            await message.reply_text("❌ تنظیم انجام شد اما ذخیره پایدار فایل ممکن نشد؛ فضای ذخیره‌سازی میزبان را بررسی کن.")
+            await message.reply_text("❌ حذف تنظیمات ذخیره نشد؛ فضای ذخیره‌سازی میزبان را بررسی کن.")
             return
-        await message.reply_text(success)
+        await message.reply_text("عکس پلیر حذف شد" if expected == "photo" else "گیف پلیر حذف شد")
         return
 
     instagram_post = _instagram_post_from_text(message.text)
@@ -961,6 +972,27 @@ async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_T
     message = update.effective_message
     if not message or not message.chat or message.chat.type not in {"group", "supergroup"}:
         return
+    # If the owner just requested new player artwork, consume the next matching upload.
+    user = update.effective_user
+    pending_settings = context.application.bot_data.setdefault("player_media_pending", {})
+    pending_key = (message.chat_id, user.id if user else 0)
+    expected = pending_settings.get(pending_key)
+    if expected and user and user.id == BOT_CREATOR_ID:
+        file_id = _player_media_file_id(message, expected)
+        if file_id:
+            media_store = _get_player_media(context)
+            media_store.clear()
+            media_store.update({"type": expected, "file_id": file_id})
+            try:
+                _save_player_media(media_store)
+            except OSError:
+                logger.exception("Could not persist player media settings")
+                await message.reply_text("❌ ذخیره تنظیمات پلیر انجام نشد؛ فضای ذخیره‌سازی میزبان را بررسی کن.")
+                return
+            pending_settings.pop(pending_key, None)
+            await message.reply_text("عکس پلیر تنظیم شد" if expected == "photo" else "گیف پلیر تنظیم شد")
+            return
+
     info = _telegram_media_info(message)
     if not info:
         return
@@ -1029,7 +1061,7 @@ async def uploaded_media_start_callback(update: Update, context: ContextTypes.DE
 def register_music_handlers(application: Application):
     application.add_handler(CommandHandler("music", music_command))
     application.add_handler(
-        MessageHandler(filters.AUDIO | filters.VOICE | filters.VIDEO | filters.Document.ALL, telegram_media_message),
+        MessageHandler(filters.PHOTO | filters.ANIMATION | filters.AUDIO | filters.VOICE | filters.VIDEO | filters.Document.ALL, telegram_media_message),
         group=0,
     )
     application.add_handler(
