@@ -1,3 +1,4 @@
+import asyncio
 import html
 import logging
 import os
@@ -396,16 +397,17 @@ async def show_turn(chat_id, context):
         f"<b>بازیکنان:</b>\n{roster_text(game)}"
     )
     await edit_panel(chat_id, game, context, text, turn_keyboard(chat_id))
-    await send_question_audio(
+    asyncio.create_task(send_question_audio(
         chat_id,
         f"نوبت {player_name(player)} است. سؤال شماره {number}. "
         "لطفاً حقیقت یا جرأت را انتخاب کن.",
         context,
-        game.get("voice", "female"),
-    )
+    ))
 
 
-async def send_question_audio(chat_id, question, context, voice="female"):
+async def send_question_audio(chat_id, question, context, voice=None):
+    # برای هر پخش، گوینده به‌صورت تصادفی انتخاب می‌شود.
+    voice = random.choice(("female", "male"))
     voice_api_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
     voice_api_key = os.getenv("VOICE_API_KEY", "").strip()
     if not voice_api_url or not voice_api_key:
@@ -431,11 +433,11 @@ async def send_question_audio(chat_id, question, context, voice="female"):
 async def send_question(chat_id, player, game, context):
     question_type = game["current_type"]
     question = game["current_question"]
-    label = "💬 حقیقت" if question_type == "truth" else "🔥 جرأت"
+    label = "حقیقت" if question_type == "truth" else "جرأت"
     question_text = (
         f"{label}\n\n"
         f"بازیکن: {mention(player)}\n\n"
-        f"❓ {html.escape(question)}"
+        f"{html.escape(question)}"
     )
 
     # پنل گروه همیشه همان پیام اولیه است. در حالت خصوصی، متن سؤال به DM
@@ -466,12 +468,11 @@ async def send_question(chat_id, player, game, context):
     await edit_panel(
         chat_id, game, context, panel_text, question_keyboard(chat_id)
     )
-    await send_question_audio(
+    asyncio.create_task(send_question_audio(
         chat_id,
         f"نوبت {player_name(player)} است. {label}. {question}",
         context,
-        game.get("voice", "female"),
-    )
+    ))
 
 
 async def advance_turn(chat_id, context, skipped=False):
