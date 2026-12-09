@@ -109,13 +109,8 @@ async def start_voice_account(application: Application) -> None:
 async def stop_voice_account(application: Application) -> None:
     global voice_client, voice_calls
 
-    if voice_calls is not None:
-        try:
-            await voice_calls.stop()
-        except Exception:
-            logger.exception("Error stopping PyTgCalls")
-        finally:
-            voice_calls = None
+    # PyTgCalls 3.0.1 has no stop() method; disconnect Telethon instead.
+    voice_calls = None
 
     if voice_client is not None:
         try:
