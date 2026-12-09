@@ -417,7 +417,7 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
     await query.answer("آهنگ انتخاب شد؛ برای شروع روی دکمه پخش بزن.")
     await query.edit_message_text(
-        f"🎵 آهنگ انتخاب شد: {track['title']} — {track['artist']}\\n"
+        f"🎵 آهنگ انتخاب شد: {track['title']} — {track['artist']}\n"
         "برای شروع پخش در ویس‌چت، دکمه زیر را بزن.",
         reply_markup=_selected_track_keyboard(chat_id, message_id, index),
     )
@@ -460,13 +460,13 @@ async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     license_text = track["license"] or "مجوز در اطلاعات نتیجه اعلام نشده"
     minutes, seconds = divmod(track["duration"], 60)
     panel_text = (
-        "🎧 موزیک در حال پخش می‌باشد.\\n"
-        "نوع پخش: دستی\\n"
-        "محل پخش: گروه\\n"
-        f"درخواست‌کننده: {query.from_user.full_name}\\n"
-        f"🎵 {track['title']} — {track['artist']}\\n"
-        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\\n"
-        f"💿 {track['album']}\\n"
+        "🎧 موزیک در حال پخش می‌باشد.\n"
+        "نوع پخش: دستی\n"
+        "محل پخش: گروه\n"
+        f"درخواست‌کننده: {query.from_user.full_name}\n"
+        f"🎵 {track['title']} — {track['artist']}\n"
+        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\n"
+        f"💿 {track['album']}\n"
         f"مجوز اثر: {license_text}"
     )
     searches.pop((chat_id, message_id), None)
@@ -581,7 +581,7 @@ async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_T
             InlineKeyboardButton("▶️ پخش", callback_data=f"uploaded_start:{message.chat_id}:{status.message_id}")
         ]])
         await status.edit_text(
-            f"🎵 فایل آمادهٔ پخش است: {filename}\\n"
+            f"🎵 فایل آمادهٔ پخش است: {filename}\n"
             "تا وقتی روی دکمهٔ «▶️ پخش» نزنی، صدایی در ویس‌چت پخش نمی‌شود.",
             reply_markup=keyboard,
         )
@@ -632,10 +632,10 @@ def register_music_handlers(application: Application):
         CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:-?\d+:\d+:\d+$")
     )
     application.add_handler(
-        CallbackQueryHandler(music_start_callback, pattern=r"^music_start:-?\\d+:\\d+:\\d+$")
+        CallbackQueryHandler(music_start_callback, pattern=r"^music_start:-?\d+:\d+:\d+$")
     )
     application.add_handler(
-        CallbackQueryHandler(uploaded_media_start_callback, pattern=r"^uploaded_start:-?\\d+:\\d+$")
+        CallbackQueryHandler(uploaded_media_start_callback, pattern=r"^uploaded_start:-?\d+:\d+$")
     )
     application.add_handler(
         CallbackQueryHandler(
