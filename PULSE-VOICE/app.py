@@ -75,10 +75,13 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        await calls.stop()
-        await client.disconnect()
-        telegram_client = None
-        voice_calls = None
+        # PyTgCalls 3.0.1 has no PyTgCalls.stop() method.
+        # Disconnect the underlying Telethon client for clean shutdown.
+        try:
+            await client.disconnect()
+        finally:
+            telegram_client = None
+            voice_calls = None
 
 
 app = FastAPI(title="PULSE VOICE", lifespan=lifespan)
@@ -447,24 +450,34 @@ async def ping_account(
     if telegram_client is None or not telegram_client.is_connected():
         raise HTTPException(status_code=503, detail="PULSE ACCOUNT is not connected")
 
-    received_at = asyncio.get_running_loop().time()
-    text = (
-        "• ربات مکمل اکنون آنلاین می باشد .\n"
-        "↓ زمان دریافت : در حال محاسبه\n"
-        "↑ زمان ارسال : در حال محاسبه"
-    )
+    loop = asyncio.get_running_loop()
     try:
-        sent_at = asyncio.get_running_loop().time()
+        # Measure the user account's real Telegram MTProto round trip.
+        receive_started = loop.time()
+        await telegram_client.get_me()
+        receive_duration = loop.time() - receive_started
+
+        text = (
+            "• ربات مکمل اکنون آنلاین می باشد .\\n"
+            "↓ زمان دریافت : در حال محاسبه\\n"
+            "↑ زمان ارسال : در حال محاسبه"
+        )
+        send_started = loop.time()
         sent_message = await telegram_client.send_message(request.chat_id, text)
-        send_duration = asyncio.get_running_loop().time() - sent_at
-        receive_duration = sent_at - received_at
+        send_duration = loop.time() - send_started
+
         final_text = (
-            "• ربات مکمل اکنون آنلاین می باشد .\n"
-            f"↓ زمان دریافت : {receive_duration:.3f}\n"
+            "• ربات مکمل اکنون آنلاین می باشد .\\n"
+            f"↓ زمان دریافت : {receive_duration:.3f}\\n"
             f"↑ زمان ارسال : {send_duration:.3f}"
         )
         await telegram_client.edit_message(request.chat_id, sent_message.id, final_text)
-        return {"ok": True, "message_id": sent_message.id}
+        return {
+            "ok": True,
+            "message_id": sent_message.id,
+            "receive_seconds": round(receive_duration, 3),
+            "send_seconds": round(send_duration, 3),
+        }
     except Exception as exc:
         logger.exception("PULSE ACCOUNT ping message failed")
         raise HTTPException(status_code=502, detail=f"Account ping failed: {type(exc).__name__}")
