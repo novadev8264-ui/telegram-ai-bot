@@ -199,8 +199,9 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
 def register_music_handlers(application: Application):
     application.add_handler(CommandHandler("music", music_command))
     application.add_handler(
-        MessageHandler(filters.TEXT & ~filters.COMMAND, music_text_request)
+        MessageHandler(filters.TEXT & ~filters.COMMAND, music_text_request),
+        group=1,
     )
     application.add_handler(
-        CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:\\d+$")
+        CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:\d+$")
     )
