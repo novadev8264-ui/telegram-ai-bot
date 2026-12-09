@@ -723,6 +723,11 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
             text, paused, muted = f"🎚 اکولایزر روی حالت {labels[action]} تنظیم شد.", False, False
         else:
             return
+        # Read the authoritative playback flags so volume/seek/EQ actions do not
+        # make a paused player look active in the control keyboard.
+        status = await _player_control_request(chat_id, "status")
+        paused = bool(status.get("paused", action == "pause"))
+        muted = bool(status.get("muted", action == "mute"))
         await query.edit_message_reply_markup(reply_markup=_player_keyboard(chat_id, paused, muted))
         await query.message.reply_text(text)
     except (ValueError, httpx.HTTPError, RuntimeError):
