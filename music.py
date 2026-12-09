@@ -373,7 +373,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     # Player artwork is configured in the group chat, never inside the voice call.
     raw_text = message.text.strip()
-    command = re.sub(r"^/([^\\s@]+)(?:@[A-Za-z0-9_]+)?", r"\\1", raw_text, count=1).strip()
+    command = re.sub(r"^/([^\s@]+)(?:@[A-Za-z0-9_]+)?", r"\1", raw_text, count=1).strip()
 
     # Group-local permission management; only the group creator can grant/revoke.
     if command in {"ترفیع موزیک", "لغو مجوز موزیک"}:
