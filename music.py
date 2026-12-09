@@ -26,6 +26,43 @@ JAMENDO_API = "https://api.jamendo.com/v3.0/tracks/"
 VOICE_TIMEOUT = httpx.Timeout(90.0, connect=12.0)
 
 
+
+YOUTUBE_API = "https://www.googleapis.com/youtube/v3/search"
+
+
+async def search_youtube(query: str):
+    """Search public YouTube videos through the official YouTube Data API."""
+    api_key = os.getenv("YOUTUBE_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("YOUTUBE_API_KEY_NOT_CONFIGURED")
+
+    params = {
+        "part": "snippet",
+        "q": query,
+        "type": "video",
+        "maxResults": 8,
+        "safeSearch": "strict",
+        "key": api_key,
+    }
+    async with httpx.AsyncClient(timeout=VOICE_TIMEOUT, follow_redirects=True) as client:
+        response = await client.get(YOUTUBE_API, params=params)
+        response.raise_for_status()
+        payload = response.json()
+
+    videos = []
+    for item in payload.get("items", []):
+        video_id = (item.get("id") or {}).get("videoId")
+        snippet = item.get("snippet") or {}
+        if not video_id:
+            continue
+        videos.append({
+            "title": str(snippet.get("title") or "بدون عنوان")[:100],
+            "channel": str(snippet.get("channelTitle") or "کانال نامشخص")[:80],
+            "url": f"https://www.youtube.com/watch?v={video_id}",
+        })
+    return videos
+
+
 def _jamendo_client_id():
     return os.getenv("JAMENDO_CLIENT_ID", "").strip()
 
@@ -93,13 +130,15 @@ async def _request_voice_play(chat_id: int, track: dict):
     return result
 
 
-def _results_keyboard(tracks):
+def _results_keyboard(tracks, videos):
     rows = []
     for index, track in enumerate(tracks):
-        label = f"{index + 1}. {track['title']} — {track['artist']}"
+        label = f"🎵 {index + 1}. {track['title']} — {track['artist']}"
         rows.append([InlineKeyboardButton(label[:60], callback_data=f"music_pick:{index}")])
+    for index, video in enumerate(videos, 1):
+        label = f"▶️ یوتیوب {index}: {video['title']}"
+        rows.append([InlineKeyboardButton(label[:60], url=video["url"])])
     return InlineKeyboardMarkup(rows)
-
 
 async def music_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
@@ -121,28 +160,40 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 async def _search_and_show(update, context, query):
     message = update.effective_message
-    status = await message.reply_text("🔎 در حال جست‌وجوی آهنگ‌های قابل پخش...")
+    status = await message.reply_text("🔎 در حال جست‌وجو در YouTube و منابع موسیقی مجاز...")
+    tracks = []
+    videos = []
+    errors = []
+
     try:
         tracks = await search_tracks(query)
     except RuntimeError as exc:
-        if str(exc) == "JAMENDO_CLIENT_ID_NOT_CONFIGURED":
-            await status.edit_text(
-                "برای فعال شدن جست‌وجوی موسیقی، متغیر JAMENDO_CLIENT_ID باید در تنظیمات سرویس ثبت شود."
-            )
-        else:
-            logger.exception("Music search configuration/provider error")
-            await status.edit_text("جست‌وجوی موسیقی فعلاً انجام نشد. تنظیمات سرویس را بررسی کن.")
-        return
+        errors.append(str(exc))
     except (httpx.HTTPError, ValueError):
         logger.exception("Jamendo search failed")
-        await status.edit_text("ارتباط با سرویس جست‌وجوی موسیقی برقرار نشد.")
-        return
+        errors.append("JAMENDO_SEARCH_FAILED")
 
-    if not tracks:
-        await status.edit_text(
-            "نتیجهٔ قابل پخش پیدا نشد. این جست‌وجو فعلاً از کاتالوگ مجاز Jamendo انجام می‌شود؛ "
-            "آهنگ‌های تجاریِ دیگر لزوماً در این منبع موجود نیستند."
-        )
+    try:
+        videos = await search_youtube(query)
+    except RuntimeError as exc:
+        errors.append(str(exc))
+    except (httpx.HTTPError, ValueError):
+        logger.exception("YouTube search failed")
+        errors.append("YOUTUBE_SEARCH_FAILED")
+
+    if not tracks and not videos:
+        if "YOUTUBE_API_KEY_NOT_CONFIGURED" in errors:
+            await status.edit_text(
+                "برای فعال شدن جست‌وجوی YouTube، متغیر YOUTUBE_API_KEY را در تنظیمات محیطی سرویس ربات ثبت کن. "
+                "این کلید را داخل چت نفرست."
+            )
+        elif "JAMENDO_CLIENT_ID_NOT_CONFIGURED" in errors and "YOUTUBE_API_KEY_NOT_CONFIGURED" in errors:
+            await status.edit_text(
+                "هنوز کلیدهای سرویس جست‌وجو تنظیم نشده‌اند. YOUTUBE_API_KEY برای YouTube لازم است "
+                "و JAMENDO_CLIENT_ID برای کاتالوگ موسیقی مجاز."
+            )
+        else:
+            await status.edit_text("فعلاً نتیجه‌ای دریافت نشد؛ تنظیمات کلیدها و دسترسی سرویس را بررسی کن.")
         return
 
     context.user_data["music_search"] = {
@@ -150,13 +201,21 @@ async def _search_and_show(update, context, query):
         "tracks": tracks,
         "requester_id": update.effective_user.id if update.effective_user else 0,
     }
-    lines = ["🎵 نتیجه‌های پیدا شده؛ برای پخش یکی را انتخاب کن:", ""]
-    for i, track in enumerate(tracks, 1):
-        minutes, seconds = divmod(track["duration"], 60)
-        lines.append(f"{i}. {track['title']} — {track['artist']} ({minutes}:{seconds:02d})")
-    lines.extend(["", "توجه: این فهرست از کاتالوگ دارای مجوز پخش این سرویس است."])
-    await status.edit_text("\n".join(lines), reply_markup=_results_keyboard(tracks))
 
+    lines = ["🔎 نتیجه‌های جست‌وجو:", ""]
+    if tracks:
+        lines.append("🎵 آهنگ‌های دارای منبع پخش مجاز (برای پخش در ویس‌چت انتخاب کن):")
+        for i, track in enumerate(tracks, 1):
+            minutes, seconds = divmod(track["duration"], 60)
+            lines.append(f"{i}. {track['title']} — {track['artist']} ({minutes}:{seconds:02d})")
+        lines.append("")
+    if videos:
+        lines.append("▶️ ویدئوهای پیدا شده در YouTube (برای باز کردن، دکمه را بزن):")
+        for i, video in enumerate(videos, 1):
+            lines.append(f"{i}. {video['title']} — {video['channel']}")
+        lines.append("")
+    lines.append("نکته: لینک YouTube برای تماشا است؛ جست‌وجو به‌تنهایی اجازهٔ پخش صدای کامل در ویس‌چت را نمی‌دهد.")
+    await status.edit_text("\n".join(lines), reply_markup=_results_keyboard(tracks, videos))
 
 async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
