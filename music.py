@@ -95,12 +95,12 @@ def _player_caption(track, play_type="خودکار", position=0):
     title = html.escape(str(track.get("title") or "آهنگ"))
     artist = html.escape(str(track.get("artist") or "هنرمند نامشخص"))
     return (
-        "▪️ موزیک در حال پخش می‌باشد.\\n"
-        f"▪️ نوع پخش: از طریق {html.escape(play_type)}\\n"
-        "▪️ محل پخش: گروه\\n"
-        f"▪️ درخواست کننده: {_requester_html(track)}\\n\\n"
-        f"🎵 {title} — {artist}\\n"
-        f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\\n"
+        "▪️ موزیک در حال پخش می‌باشد.\n"
+        f"▪️ نوع پخش: از طریق {html.escape(play_type)}\n"
+        "▪️ محل پخش: گروه\n"
+        f"▪️ درخواست کننده: {_requester_html(track)}\n\n"
+        f"🎵 {title} — {artist}\n"
+        f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\n"
         f"💿 {album}"
     )
 
@@ -826,16 +826,12 @@ async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         return
     license_text = track["license"] or "مجوز در اطلاعات نتیجه اعلام نشده"
     minutes, seconds = divmod(track["duration"], 60)
-    panel_text = (
-        "🎧 موزیک در حال پخش می‌باشد.\n"
-        "نوع پخش: دستی\n"
-        "محل پخش: گروه\n"
-        f"درخواست‌کننده: {query.from_user.full_name}\n"
-        f"🎵 {track['title']} — {track['artist']}\n"
-        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\n"
-        f"💿 {track['album']}\n"
-        f"مجوز اثر: {license_text}"
-    )
+    requester_user = query.from_user
+    track = {**track, "requester": requester_user.full_name,
+             "requester_id": requester_user.id,
+             "requester_username": requester_user.username,
+             "play_type": "خودکار"}
+    panel_text = _player_caption(track, play_type="خودکار", position=0)
     searches.pop((chat_id, message_id), None)
     tasks = context.application.bot_data.setdefault("music_player_tasks", {})
     old_task = tasks.get(chat_id)
@@ -847,14 +843,14 @@ async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         )
     except Exception:
         logger.exception("Could not send media player panel; falling back to text")
-        panel = await query.message.reply_text(panel_text, reply_markup=_player_keyboard(chat_id))
+        panel = await query.message.reply_text(panel_text, parse_mode="HTML", reply_markup=_player_keyboard(chat_id))
         panel_media_type = None
     else:
         panel_media_type = _get_player_media(context).get("type")
     tasks[chat_id] = context.application.create_task(
         _player_progress_loop(
             context.bot, chat_id, panel.message_id,
-            {**track, "requester": query.from_user.full_name},
+            track,
             panel_media_type,
         )
     )
