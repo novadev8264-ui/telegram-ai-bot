@@ -497,6 +497,53 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             )
             label = "صدای ویدیو" if kind == "video" else "آهنگ"
             await status.edit_text(f"▶️ پخش {label} در ویس‌چت شروع شد.")
+
+            # Show the same interactive player panel after an explicit reply-to-media
+            # play command. Uploading media alone never reaches this playback path.
+            user = update.effective_user
+            title = os.path.splitext(filename)[0] or ("ویدیوی ارسالی" if kind == "video" else "آهنگ ارسالی")
+            player_track = {
+                "id": f"telegram:{message.chat_id}:{target.message_id}",
+                "title": title[:100],
+                "artist": "فایل ارسالی در گروه",
+                "album": "رسانه تلگرام",
+                "duration": max(1, int(duration or 1)),
+                "requester": user.full_name if user else "عضو گروه",
+                "requester_id": user.id if user else None,
+                "requester_username": user.username if user else None,
+                "play_type": "دستی",
+            }
+            panel_text = _player_caption(player_track, play_type="دستی", position=0)
+            tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+            old_task = tasks.get(message.chat_id)
+            if old_task and not old_task.done():
+                old_task.cancel()
+            try:
+                panel = await _send_player_panel(
+                    context.bot, message.chat_id, panel_text,
+                    _player_keyboard(message.chat_id), context
+                )
+                panel_media_type = _player_media_type(context)
+            except Exception:
+                logger.exception("Could not send Telegram media player panel; falling back to text")
+                panel = await message.reply_text(
+                    panel_text, parse_mode="HTML",
+                    reply_markup=_player_keyboard(message.chat_id)
+                )
+                panel_media_type = None
+            context.application.bot_data.setdefault("music_player_state", {})[message.chat_id] = {
+                "track": player_track,
+                "panel_text": panel_text,
+                "media_type": panel_media_type,
+                "panel_message_id": panel.message_id,
+            }
+            tasks[message.chat_id] = context.application.create_task(
+                _player_progress_loop(
+                    context.bot, message.chat_id, panel.message_id,
+                    player_track, panel_media_type,
+                    context.application.bot_data.setdefault("music_eq_menu_open", {}),
+                )
+            )
         except (httpx.HTTPError, RuntimeError):
             logger.exception("Reply-to-media playback failed")
             await status.edit_text("❌ پخش فایل انجام نشد؛ ویس‌چت گروه و اتصال اکانت مکمل را بررسی کن.")
