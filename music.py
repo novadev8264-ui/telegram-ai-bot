@@ -372,7 +372,8 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
 
     # Player artwork is configured in the group chat, never inside the voice call.
-    command = message.text.strip()
+    raw_text = message.text.strip()
+    command = re.sub(r"^/([^\\s@]+)(?:@[A-Za-z0-9_]+)?", r"\\1", raw_text, count=1).strip()
 
     # Group-local permission management; only the group creator can grant/revoke.
     if command in {"ترفیع موزیک", "لغو مجوز موزیک"}:
@@ -558,7 +559,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
         )
         return
 
-    match = re.match(r"^\s*(?:پخش|آهنگ)\s+(.+?)\s*$", message.text, flags=re.IGNORECASE)
+    match = re.match(r"^\s*(?:پخش|آهنگ)\s+(.+?)\s*$", command, flags=re.IGNORECASE)
     if match:
         await _search_and_show(update, context, match.group(1))
 
@@ -1061,7 +1062,7 @@ def register_music_handlers(application: Application):
         group=0,
     )
     application.add_handler(
-        MessageHandler(filters.TEXT & ~filters.COMMAND, music_text_request),
+        MessageHandler(filters.TEXT, music_text_request),
         group=1,
     )
     application.add_handler(
