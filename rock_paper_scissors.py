@@ -147,6 +147,9 @@ async def rps_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not game:
         await query.edit_message_text("این بازی دیگر فعال نیست.")
         return
+    if not query.message or query.message.chat_id != game.get("chat_id"):
+        await query.answer("این بازی متعلق به گروه دیگری است.", show_alert=True)
+        return
 
     if action == "help":
         await query.message.reply_text(
