@@ -273,3 +273,40 @@ async def play_uploaded_media(
         finally:
             if media_path:
                 media_path.unlink(missing_ok=True)
+
+
+class PingRequest(BaseModel):
+    chat_id: int
+
+
+@app.post("/ping")
+async def ping_account(
+    request: PingRequest,
+    x_voice_key: str | None = Header(default=None),
+):
+    """Send a separate ping message to the group as the PULSE user account."""
+    verify_key(x_voice_key)
+    if telegram_client is None or not telegram_client.is_connected():
+        raise HTTPException(status_code=503, detail="PULSE ACCOUNT is not connected")
+
+    received_at = asyncio.get_running_loop().time()
+    text = (
+        "• ربات مکمل اکنون آنلاین می باشد .\n"
+        "↓ زمان دریافت : در حال محاسبه\n"
+        "↑ زمان ارسال : در حال محاسبه"
+    )
+    try:
+        sent_at = asyncio.get_running_loop().time()
+        sent_message = await telegram_client.send_message(request.chat_id, text)
+        send_duration = asyncio.get_running_loop().time() - sent_at
+        receive_duration = sent_at - received_at
+        final_text = (
+            "• ربات مکمل اکنون آنلاین می باشد .\n"
+            f"↓ زمان دریافت : {receive_duration:.3f}\n"
+            f"↑ زمان ارسال : {send_duration:.3f}"
+        )
+        await telegram_client.edit_message(request.chat_id, sent_message.id, final_text)
+        return {"ok": True, "message_id": sent_message.id}
+    except Exception as exc:
+        logger.exception("PULSE ACCOUNT ping message failed")
+        raise HTTPException(status_code=502, detail=f"Account ping failed: {type(exc).__name__}")
