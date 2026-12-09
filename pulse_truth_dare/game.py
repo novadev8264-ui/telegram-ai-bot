@@ -369,6 +369,7 @@ async def finish_game(chat_id, context):
         chat_id,
         "بازی جرأت یا حقیقت به پایان رسید. از همه بازیکنان ممنونم.",
         context,
+        game.get("voice", "female"),
     )
     GAMES.pop(chat_id, None)
 
