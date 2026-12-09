@@ -576,6 +576,8 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict,
         try:
             result = await _player_control_request(chat_id, "status")
             position = max(0, min(duration, int(result.get("position") or 0)))
+            paused = bool(result.get("paused", False))
+            muted = bool(result.get("muted", False))
             filled = min(20, int(20 * position / duration))
             bar = "━" * filled + "─" * (20 - filled)
             mm, ss = divmod(position, 60)
@@ -594,14 +596,14 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict,
                     chat_id=chat_id,
                     message_id=message_id,
                     caption=panel,
-                    reply_markup=_player_keyboard(chat_id),
+                    reply_markup=_player_keyboard(chat_id, paused, muted),
                 )
             else:
                 await bot.edit_message_text(
                     chat_id=chat_id,
                     message_id=message_id,
                     text=panel,
-                    reply_markup=_player_keyboard(chat_id),
+                    reply_markup=_player_keyboard(chat_id, paused, muted),
                 )
         except Exception as exc:
             # The panel may have been closed/deleted; stop updating without stopping playback.
@@ -611,7 +613,6 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict,
 
 async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
     try:
         _, raw_chat_id, action = query.data.split(":", 2)
         chat_id = int(raw_chat_id)
@@ -620,6 +621,7 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
         if not await _music_user_allowed(update, context):
             await query.answer("اجازه کنترل موزیک را نداری.", show_alert=True)
             return
+        await query.answer()
         result = await _player_control_request(chat_id, action)
         if action == "pause":
             text = "⏸ موسیقی مکث شد."
