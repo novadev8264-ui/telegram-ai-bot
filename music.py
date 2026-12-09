@@ -152,11 +152,60 @@ async def music_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _search_and_show(update, context, query)
 
 
+def _instagram_post_from_text(text: str):
+    """Recognize public Instagram post/Reel links without scraping media."""
+    from urllib.parse import urlsplit
+
+    match = re.search(r"https?://(?:www\\.)?instagram\\.com/[^\\s<>]+", text or "", flags=re.IGNORECASE)
+    if not match:
+        return None
+
+    raw_url = match.group(0).rstrip(").,!?]}>")
+    parsed = urlsplit(raw_url)
+    if (parsed.hostname or "").lower() not in {"instagram.com", "www.instagram.com"}:
+        return None
+
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) < 2:
+        return None
+
+    kind = parts[0].lower()
+    labels = {"p": "پست اینستاگرام", "reel": "ریلز اینستاگرام", "tv": "ویدئوی IGTV"}
+    if kind not in labels:
+        return None
+
+    shortcode = parts[1]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{3,}", shortcode):
+        return None
+
+    # Remove tracking query parameters and retain only the canonical public URL.
+    return {
+        "kind": labels[kind],
+        "url": f"https://www.instagram.com/{kind}/{shortcode}/",
+    }
+
+
 async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     if not message or not message.text:
         return
-    match = re.match(r"^\s*(?:پخش|آهنگ)\s+(.+?)\s*$", message.text, flags=re.IGNORECASE)
+
+    instagram_post = _instagram_post_from_text(message.text)
+    if instagram_post:
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("📲 باز کردن پست اینستاگرام", url=instagram_post["url"])]
+        ])
+        await message.reply_text(
+            f"🔗 لینک شناسایی شد: {instagram_post['kind']}\\n\\n"
+            "این لینک را تشخیص دادم؛ اما اینستاگرام فایل پخش مستقیم در اختیار ربات نمی‌گذارد. "
+            "بنابراین فعلاً می‌توانم لینک عمومی را باز کنم، نه اینکه بدون دسترسی رسمی و مجاز "
+            "ویدئوی آن را داخل کال پخش کنم.",
+            reply_markup=keyboard,
+            disable_web_page_preview=True,
+        )
+        return
+
+    match = re.match(r"^\\s*(?:پخش|آهنگ)\\s+(.+?)\\s*$", message.text, flags=re.IGNORECASE)
     if match:
         await _search_and_show(update, context, match.group(1))
 
