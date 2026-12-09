@@ -1054,47 +1054,6 @@ async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_T
     return
 
 
-async def uploaded_media_start_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    # Legacy inline buttons must never start uploaded-media playback.
-    # The only supported upload playback path is an explicit reply command.
-    query = update.callback_query
-    if query:
-        await query.answer(
-            "برای پخش، روی پیام فایل ریپلای کن و دستور «پخش» را بفرست.",
-            show_alert=True,
-        )
-    return
-
-    query = update.callback_query
-    try:
-        _, raw_chat_id, raw_message_id = query.data.split(":", 2)
-        chat_id, message_id = int(raw_chat_id), int(raw_message_id)
-    except (ValueError, TypeError):
-        await query.answer("درخواست پخش معتبر نیست.", show_alert=True)
-        return
-    if not query.message or query.message.chat_id != chat_id or query.message.message_id != message_id:
-        await query.answer("این دکمه متعلق به گروه یا فایل دیگری است.", show_alert=True)
-        return
-    if not await _music_user_allowed(update, context):
-        await query.answer("اجازه پخش موزیک را نداری.", show_alert=True)
-        return
-    pending = context.application.bot_data.setdefault("pending_media", {})
-    item = pending.get((chat_id, message_id))
-    if not item:
-        await query.answer("فایل آماده‌شده منقضی شده؛ دوباره آن را ارسال کن.", show_alert=True)
-        return
-    await query.answer("درخواست پخش دریافت شد.")
-    await query.edit_message_text("⏳ با درخواست شما، پخش فایل در ویس‌چت در حال شروع است...")
-    try:
-        await telegram_media_request(chat_id, item["kind"], item["filename"], item["mime_type"],
-                                     item["payload"], item["duration"])
-        pending.pop((chat_id, message_id), None)
-        await query.message.reply_text("▶️ پخش فایل در ویس‌چت شروع شد.")
-    except (httpx.HTTPError, RuntimeError):
-        logger.exception("Explicit uploaded-media playback failed")
-        await query.message.reply_text("❌ پخش فایل انجام نشد؛ ویس‌چت و اتصال اکانت مکمل را بررسی کن.")
-
-
 def register_music_handlers(application: Application):
     application.add_handler(CommandHandler("music", music_command))
     application.add_handler(
