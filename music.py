@@ -313,8 +313,111 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     )
 
 
+
+MAX_TELEGRAM_MEDIA_BYTES = 20 * 1024 * 1024
+ALLOWED_AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac", ".webm"}
+ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
+
+
+def _telegram_media_info(message):
+    """Return (kind, Telegram file object, safe filename, duration) for supported uploads."""
+    media = None
+    kind = None
+    if message.audio:
+        media, kind = message.audio, "audio"
+    elif message.voice:
+        media, kind = message.voice, "audio"
+    elif message.video:
+        media, kind = message.video, "video"
+    elif message.document:
+        media = message.document
+        mime = (media.mime_type or "").lower()
+        if mime.startswith("audio/"):
+            kind = "audio"
+        elif mime.startswith("video/"):
+            kind = "video"
+        else:
+            return None
+    if not media:
+        return None
+
+    original = getattr(media, "file_name", None) or ("upload.mp4" if kind == "video" else "upload.mp3")
+    extension = os.path.splitext(original)[1].lower()
+    allowed = ALLOWED_VIDEO_EXTENSIONS if kind == "video" else ALLOWED_AUDIO_EXTENSIONS
+    if extension not in allowed:
+        mime = (getattr(media, "mime_type", None) or "").lower()
+        inferred = {
+            "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".aac",
+            "audio/ogg": ".ogg", "audio/opus": ".opus", "audio/wav": ".wav",
+            "audio/x-wav": ".wav", "audio/flac": ".flac", "video/mp4": ".mp4",
+            "video/quicktime": ".mov", "video/webm": ".webm", "video/x-matroska": ".mkv",
+        }.get(mime)
+        extension = inferred if inferred in allowed else None
+    if not extension:
+        return None
+    duration = int(getattr(media, "duration", 0) or 0)
+    return kind, media, f"telegram_upload{extension}", duration
+
+
+async def telegram_media_request(chat_id: int, kind: str, filename: str, mime_type: str, data: bytes, duration: int):
+    voice_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
+    voice_key = os.getenv("VOICE_API_KEY", "").strip()
+    if not voice_url or not voice_key:
+        raise RuntimeError("VOICE_SERVICE_NOT_CONFIGURED")
+    headers = {
+        "X-Voice-Key": voice_key,
+        "X-Chat-ID": str(chat_id),
+        "X-Media-Kind": kind,
+        "X-Media-Filename": filename,
+        "X-Media-Content-Type": mime_type or "application/octet-stream",
+        "X-Media-Duration": str(max(0, min(duration, 1800))),
+        "Content-Type": "application/octet-stream",
+    }
+    async with httpx.AsyncClient(timeout=VOICE_TIMEOUT) as client:
+        response = await client.post(f"{voice_url}/media/play", content=data, headers=headers)
+        response.raise_for_status()
+        result = response.json()
+    if result.get("ok") is not True:
+        raise RuntimeError("VOICE_PLAYBACK_NOT_CONFIRMED")
+    return result
+
+
+async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    if not message or not message.chat or not message.chat.type in {"group", "supergroup"}:
+        return
+    info = _telegram_media_info(message)
+    if not info:
+        return
+    kind, media, filename, duration = info
+    size = int(getattr(media, "file_size", 0) or 0)
+    if size > MAX_TELEGRAM_MEDIA_BYTES:
+        await message.reply_text("حجم فایل بیشتر از سقف ۲۰ مگابایت است؛ لطفاً فایل کوچک‌تری بفرست.")
+        return
+    status = await message.reply_text("⏳ فایل دریافت شد؛ در حال آماده‌سازی پخش در ویس‌چت...")
+    try:
+        telegram_file = await context.bot.get_file(media.file_id)
+        payload = bytes(await telegram_file.download_as_bytearray())
+        if not payload or len(payload) > MAX_TELEGRAM_MEDIA_BYTES:
+            raise RuntimeError("MEDIA_SIZE_INVALID")
+        await telegram_media_request(
+            message.chat_id, kind, filename, getattr(media, "mime_type", "") or "", payload, duration
+        )
+        await status.edit_text("▶️ پخش فایل در ویس‌چت شروع شد.")
+    except httpx.HTTPStatusError as exc:
+        logger.warning("Voice media endpoint rejected upload: %s", exc.response.status_code)
+        await status.edit_text("❌ پخش شروع نشد؛ سرویس ویس فایل را نپذیرفت یا ویس‌چت فعال نیست.")
+    except (httpx.HTTPError, RuntimeError):
+        logger.exception("Telegram media playback failed")
+        await status.edit_text("❌ پخش فایل انجام نشد؛ اتصال سرویس ویس یا تنظیمات آن را بررسی کنید.")
+
+
 def register_music_handlers(application: Application):
     application.add_handler(CommandHandler("music", music_command))
+    application.add_handler(
+        MessageHandler(filters.AUDIO | filters.VOICE | filters.VIDEO | filters.Document.ALL, telegram_media_message),
+        group=0,
+    )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, music_text_request),
         group=1,
