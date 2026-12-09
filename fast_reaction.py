@@ -1,4 +1,4 @@
-
+# PULSE_FAST_REACTION_FIX: corrected asyncio import and handler registration parentheses.
 import asyncio
 import html
 import logging
