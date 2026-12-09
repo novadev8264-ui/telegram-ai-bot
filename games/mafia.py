@@ -346,7 +346,7 @@ async def create_mafia_game(
 
     user = query.from_user
 
-    game = create_game("mafia", user)
+    game = create_game("mafia", user, query.message.chat_id)
 
     game["min_players"] = MIN_PLAYERS
     game["max_players"] = MAX_PLAYERS
