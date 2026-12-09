@@ -130,7 +130,7 @@ async def _request_voice_play(chat_id: int, track: dict):
     return result
 
 
-def _results_keyboard(tracks, videos):
+def _results_keyboard(tracks, videos, query):
     rows = []
     for index, track in enumerate(tracks):
         label = f"🎵 {index + 1}. {track['title']} — {track['artist']}"
@@ -138,6 +138,9 @@ def _results_keyboard(tracks, videos):
     for index, video in enumerate(videos, 1):
         label = f"▶️ یوتیوب {index}: {video['title']}"
         rows.append([InlineKeyboardButton(label[:60], url=video["url"])])
+    # No Google Cloud/API key is needed to open YouTube's own search page.
+    search_url = "https://www.youtube.com/results?search_query=" + quote(query, safe="")
+    rows.append([InlineKeyboardButton("🔎 جست‌وجوی همین آهنگ در YouTube", url=search_url)])
     return InlineKeyboardMarkup(rows)
 
 async def music_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -184,16 +187,21 @@ async def _search_and_show(update, context, query):
     if not tracks and not videos:
         if "YOUTUBE_API_KEY_NOT_CONFIGURED" in errors:
             await status.edit_text(
-                "برای فعال شدن جست‌وجوی YouTube، متغیر YOUTUBE_API_KEY را در تنظیمات محیطی سرویس ربات ثبت کن. "
-                "این کلید را داخل چت نفرست."
+                "جست‌وجوی خودکار YouTube با API نیازمند کلید است؛ اما می‌توانی بدون کارت و بدون کلید، "
+                "از دکمهٔ جست‌وجوی YouTube استفاده کنی.",
+                reply_markup=_results_keyboard([], [], query),
             )
-        elif "JAMENDO_CLIENT_ID_NOT_CONFIGURED" in errors and "YOUTUBE_API_KEY_NOT_CONFIGURED" in errors:
+        elif "JAMENDO_CLIENT_ID_NOT_CONFIGURED" in errors:
             await status.edit_text(
-                "هنوز کلیدهای سرویس جست‌وجو تنظیم نشده‌اند. YOUTUBE_API_KEY برای YouTube لازم است "
-                "و JAMENDO_CLIENT_ID برای کاتالوگ موسیقی مجاز."
+                "منبع پخش مجاز هنوز تنظیم نشده است. جست‌وجوی YouTube را می‌توانی از دکمهٔ زیر باز کنی؛ "
+                "برای پخش در ویس‌چت، منبع صوتی مجاز هم لازم است.",
+                reply_markup=_results_keyboard([], [], query),
             )
         else:
-            await status.edit_text("فعلاً نتیجه‌ای دریافت نشد؛ تنظیمات کلیدها و دسترسی سرویس را بررسی کن.")
+            await status.edit_text(
+                "فعلاً نتیجهٔ خودکار دریافت نشد. جست‌وجوی YouTube را از دکمهٔ زیر باز کن.",
+                reply_markup=_results_keyboard([], [], query),
+            )
         return
 
     context.user_data["music_search"] = {
@@ -215,7 +223,7 @@ async def _search_and_show(update, context, query):
             lines.append(f"{i}. {video['title']} — {video['channel']}")
         lines.append("")
     lines.append("نکته: لینک YouTube برای تماشا است؛ جست‌وجو به‌تنهایی اجازهٔ پخش صدای کامل در ویس‌چت را نمی‌دهد.")
-    await status.edit_text("\n".join(lines), reply_markup=_results_keyboard(tracks, videos))
+    await status.edit_text("\n".join(lines), reply_markup=_results_keyboard(tracks, videos, query))
 
 async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
