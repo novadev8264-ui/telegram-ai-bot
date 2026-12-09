@@ -289,6 +289,8 @@ async def music_control(
                     state["paused_at"] = None
             return {"ok": True, "action": "resumed"}
         if request.action == "stop":
+            if not state:
+                raise HTTPException(status_code=404, detail="No active music playback")
             await voice_calls.leave_call(chat_id)
             _music_playback.pop(chat_id, None)
             _music_volumes.pop(chat_id, None)
