@@ -733,9 +733,15 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
             if old_task and not old_task.done():
                 old_task.cancel()
             if query.message.photo or query.message.animation:
-                await query.edit_message_caption(caption="⏹ پخش موسیقی متوقف شد.")
+                await query.edit_message_caption(
+                    caption="⏹ پخش موسیقی متوقف شد.",
+                    reply_markup=None,
+                )
             else:
-                await query.edit_message_text("⏹ پخش موسیقی متوقف شد.")
+                await query.edit_message_text(
+                    "⏹ پخش موسیقی متوقف شد.",
+                    reply_markup=None,
+                )
             return
         elif action == "volume_up":
             response = f"🔊 میزان صدا: {result.get('volume', '—')}٪"
