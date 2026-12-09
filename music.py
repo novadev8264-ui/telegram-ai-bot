@@ -306,6 +306,38 @@ async def _player_control_request(chat_id: int, action: str):
     return result
 
 
+async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict):
+    duration = max(1, int(track.get("duration") or 1))
+    while True:
+        await asyncio.sleep(10)
+        try:
+            result = await _player_control_request(chat_id, "status")
+            position = max(0, min(duration, int(result.get("position") or 0)))
+            filled = min(20, int(20 * position / duration))
+            bar = "━" * filled + "─" * (20 - filled)
+            mm, ss = divmod(position, 60)
+            tm, ts = divmod(duration, 60)
+            panel = (
+                "🎧 موزیک در حال پخش می‌باشد.\\n"
+                "نوع پخش: خودکار\\n"
+                "محل پخش: گروه\\n"
+                f"درخواست‌کننده: {track.get('requester', 'عضو گروه')}\\n"
+                f"🎵 {track['title']} — {track['artist']}\\n"
+                f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\\n"
+                f"💿 {track.get('album', 'تک‌آهنگ')}"
+            )
+            await bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=message_id,
+                text=panel,
+                reply_markup=_player_keyboard(chat_id),
+            )
+        except Exception as exc:
+            # The panel may have been closed/deleted; stop updating without stopping playback.
+            logger.debug("Player panel update stopped: %s", type(exc).__name__)
+            return
+
+
 async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -389,10 +421,22 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         f"💿 {track['album']}\n"
         f"مجوز اثر: {license_text}"
     )
-    await query.message.reply_text(
+    panel_message = await query.message.reply_text(
         panel_text,
         reply_markup=_player_keyboard(state["chat_id"]),
     )
+    progress_task = context.application.create_task(
+        _player_progress_loop(
+            context.bot,
+            state["chat_id"],
+            panel_message.message_id,
+            {
+                **track,
+                "requester": query.from_user.full_name,
+            },
+        )
+    )
+    context.application.bot_data.setdefault("music_player_tasks", {})[state["chat_id"]] = progress_task
 
 
 
