@@ -451,16 +451,50 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await _music_text_control(update, context, text_controls[command])
         return
 
-    if command == "پخش" and message.reply_to_message:
-        bindings = context.application.bot_data.setdefault("music_reply_tracks", {})
-        track = bindings.get((message.chat_id, message.reply_to_message.message_id))
-        if not track:
-            await message.reply_text("❌ این پیام، نتیجهٔ قابل‌پخشِ آهنگ نیست.")
+    if command in {"پخش", "پخش ویدیو", "پخش فیلم"}:
+        target = message.reply_to_message
+        if not target:
+            await message.reply_text("برای استفاده از این دستور، روی پیام آهنگ یا ویدیو ریپلای کن.")
             return
         if not await _music_user_allowed(update, context):
             await message.reply_text("⛔ اجازه پخش موزیک را نداری.")
             return
-        await _start_track_from_message(update, context, track)
+
+        # First support a search-result message, preserving the existing Jamendo flow.
+        bindings = context.application.bot_data.setdefault("music_reply_tracks", {})
+        track = bindings.get((message.chat_id, target.message_id))
+        if command == "پخش" and track:
+            await _start_track_from_message(update, context, track)
+            return
+
+        media_info = _telegram_media_info(target)
+        if not media_info:
+            await message.reply_text("❌ پیام ریپلای‌شده فایل صوتی یا ویدیویی قابل‌پخش ندارد.")
+            return
+        kind, media, filename, duration = media_info
+        if command in {"پخش ویدیو", "پخش فیلم"} and kind != "video":
+            await message.reply_text("❌ برای این دستور باید روی پیام یک ویدیو یا فیلم ریپلای کنی.")
+            return
+        if int(getattr(media, "file_size", 0) or 0) > MAX_TELEGRAM_MEDIA_BYTES:
+            await message.reply_text("❌ حجم فایل بیشتر از سقف ۲۰ مگابایت است.")
+            return
+
+        status = await message.reply_text("📥 فایل دریافت شد؛ در حال آماده‌سازی پخش...")
+        try:
+            telegram_file = await context.bot.get_file(media.file_id)
+            payload = bytes(await telegram_file.download_as_bytearray())
+            if not payload or len(payload) > MAX_TELEGRAM_MEDIA_BYTES:
+                raise RuntimeError("MEDIA_SIZE_INVALID")
+            await telegram_media_request(
+                message.chat_id, kind, filename,
+                getattr(media, "mime_type", "") or "",
+                payload, duration, audio_only=(kind == "video"),
+            )
+            label = "صدای ویدیو" if kind == "video" else "آهنگ"
+            await status.edit_text(f"▶️ پخش {label} در ویس‌چت شروع شد.")
+        except (httpx.HTTPError, RuntimeError):
+            logger.exception("Reply-to-media playback failed")
+            await status.edit_text("❌ پخش فایل انجام نشد؛ ویس‌چت گروه و اتصال اکانت مکمل را بررسی کن.")
         return
     if command in {"تنظیم عکس پلیر", "تنظیم گیف پلیر", "حذف عکس پلیر", "حذف گیف پلیر"}:
         user_id = update.effective_user.id if update.effective_user else 0
@@ -965,7 +999,7 @@ def _telegram_media_info(message):
     return kind, media, f"telegram_upload{extension}", duration
 
 
-async def telegram_media_request(chat_id: int, kind: str, filename: str, mime_type: str, data: bytes, duration: int):
+async def telegram_media_request(chat_id: int, kind: str, filename: str, mime_type: str, data: bytes, duration: int, audio_only: bool = False):
     voice_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
     voice_key = os.getenv("VOICE_API_KEY", "").strip()
     if not voice_url or not voice_key:
@@ -977,6 +1011,7 @@ async def telegram_media_request(chat_id: int, kind: str, filename: str, mime_ty
         "X-Media-Filename": filename,
         "X-Media-Content-Type": mime_type or "application/octet-stream",
         "X-Media-Duration": str(max(0, min(duration, 1800))),
+        "X-Media-Audio-Only": "true" if audio_only else "false",
         "Content-Type": "application/octet-stream",
     }
     async with httpx.AsyncClient(timeout=VOICE_TIMEOUT) as client:
