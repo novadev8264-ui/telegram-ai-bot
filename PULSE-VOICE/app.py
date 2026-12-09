@@ -273,10 +273,13 @@ async def music_control(
                 state["paused_at"] = now
             return {"ok": True, "action": "paused"}
         if request.action == "resume":
-            await voice_calls.resume(chat_id)
-            if state and state.get("paused_at") is not None:
-                state["started_at"] = asyncio.get_running_loop().time()
-                state["paused_at"] = None
+            if state and state.get("paused_at") is not None and state.pop("pending_reconfigure", False):
+                await _restart_music_stream(chat_id, state)
+            else:
+                await voice_calls.resume(chat_id)
+                if state and state.get("paused_at") is not None:
+                    state["started_at"] = asyncio.get_running_loop().time()
+                    state["paused_at"] = None
             return {"ok": True, "action": "resumed"}
         if request.action == "stop":
             await voice_calls.leave_call(chat_id)
@@ -324,6 +327,7 @@ async def music_control(
         current = state["position"]
         if state.get("paused_at") is None:
             current += max(0.0, now - state["started_at"]) * state.get("speed", 1.0)
+        state["position"] = current
         if request.action == "seek_back":
             state["position"] = max(0.0, current - 30.0)
         elif request.action == "seek_forward":
@@ -343,7 +347,8 @@ async def music_control(
         elif request.action == "eq_vocal":
             state["eq"] = "vocal"
         if state.get("paused_at") is not None:
-            # Keep the selected seek/effects ready; resume restarts from this position.
+            # Apply seek/effects on resume without advancing the paused position.
+            state["pending_reconfigure"] = True
             return {"ok": True, "action": request.action, "position": state["position"], "speed": state["speed"], "eq": state["eq"]}
         await _restart_music_stream(chat_id, state)
         return {"ok": True, "action": request.action, "position": state["position"], "speed": state["speed"], "eq": state["eq"]}
