@@ -201,6 +201,81 @@ async def play_music(
                 audio_path.unlink(missing_ok=True)
 
 
+
+class MusicControlRequest(BaseModel):
+    chat_id: int
+    action: str = Field(pattern="^(pause|resume|stop|volume_up|volume_down|mute|unmute|status)$")
+    volume: int | None = Field(default=None, ge=0, le=200)
+
+
+_music_volumes = {}
+_music_muted = {}
+_music_previous_volumes = {}
+
+
+@app.post("/music/control")
+async def music_control(
+    request: MusicControlRequest,
+    x_voice_key: str | None = Header(default=None),
+):
+    verify_key(x_voice_key)
+    if voice_calls is None:
+        raise HTTPException(status_code=503, detail="Voice account is not connected")
+    chat_id = int(request.chat_id)
+    try:
+        if request.action == "pause":
+            await voice_calls.pause(chat_id)
+            return {"ok": True, "action": "paused"}
+        if request.action == "resume":
+            await voice_calls.resume(chat_id)
+            return {"ok": True, "action": "resumed"}
+        if request.action == "stop":
+            await voice_calls.leave_call(chat_id)
+            _music_volumes.pop(chat_id, None)
+            _music_muted.pop(chat_id, None)
+            _music_previous_volumes.pop(chat_id, None)
+            return {"ok": True, "action": "stopped"}
+        if request.action == "volume_up":
+            current = _music_volumes.get(chat_id, 100)
+            value = min(200, current + 10)
+            await voice_calls.change_volume_call(chat_id, value)
+            _music_volumes[chat_id] = value
+            return {"ok": True, "action": "volume", "volume": value}
+        if request.action == "volume_down":
+            current = _music_volumes.get(chat_id, 100)
+            value = max(0, current - 10)
+            await voice_calls.change_volume_call(chat_id, value)
+            _music_volumes[chat_id] = value
+            return {"ok": True, "action": "volume", "volume": value}
+        if request.action == "mute":
+            if not _music_muted.get(chat_id, False):
+                current = _music_volumes.get(chat_id, 100)
+                _music_previous_volumes[chat_id] = current
+                await voice_calls.change_volume_call(chat_id, 0)
+                _music_volumes[chat_id] = 0
+                _music_muted[chat_id] = True
+            return {"ok": True, "action": "muted"}
+        if request.action == "unmute":
+            if _music_muted.get(chat_id, False):
+                value = _music_previous_volumes.get(chat_id, 100)
+                await voice_calls.change_volume_call(chat_id, value)
+                _music_volumes[chat_id] = value
+                _music_muted[chat_id] = False
+            return {"ok": True, "action": "unmuted", "volume": _music_volumes.get(chat_id, 100)}
+        if request.action == "status":
+            current_time = await voice_calls.time(chat_id)
+            return {
+                "ok": True,
+                "action": "status",
+                "position": current_time,
+                "volume": _music_volumes.get(chat_id, 100),
+                "muted": _music_muted.get(chat_id, False),
+            }
+    except Exception as exc:
+        logger.exception("Music control failed: %s", request.action)
+        raise HTTPException(status_code=502, detail=f"Music control failed: {type(exc).__name__}")
+
+
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac", ".webm"}
 VIDEO_EXTENSIONS = {".mp4", ".m4v", ".mov", ".mkv", ".webm"}
