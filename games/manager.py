@@ -25,7 +25,7 @@ def player_link(user):
     return f'<a href="tg://user?id={user.id}">{name}</a>'
 
 
-def create_game(game_type, owner):
+def create_game(game_type, owner, chat_id=None):
     """ساخت بازی جدید."""
 
     game_id = secrets.token_hex(4)
@@ -33,6 +33,7 @@ def create_game(game_type, owner):
     game = {
         "id": game_id,
         "type": game_type,
+        "chat_id": int(chat_id) if chat_id is not None else None,
         "owner_id": owner.id,
         "owner_name": owner.full_name or "بازیکن",
         "players": {},
