@@ -1,39 +1,46 @@
-PULSE SYNC TEST — TWO SEPARATE RAILWAY SERVICES
+PULSE BOT + PULSE VOICE — ONE BOTKEEP SERVICE
 
-1) PULSE BOT service
-- Replace the repository-root bot.py with PULSE-BOT/bot.py.
-- Replace bot_cat_mouse.py with PULSE-BOT/bot_cat_mouse.py.
-- Keep the existing root requirements.txt (or use PULSE-BOT/requirements.txt).
+This branch is configured to run both components inside the existing
+Botkeep service named pulse-guard. Do not create a second Botkeep service.
+
+BOTKEEP SETTINGS
 - Start command: python run_pulse_arcade.py
-- Variables:
-  BOT_TOKEN = existing bot token
-  VOICE_API_URL = public Railway URL of the PULSE ACCOUNT service, e.g. https://your-account-service.up.railway.app
-  VOICE_API_KEY = same long random secret as in PULSE ACCOUNT
+- Python: 3.13
+- Keep the existing BOT_TOKEN variable.
+- Add the voice variables listed below in Botkeep > Environment.
+- Botkeep writes Environment values to .env; run_pulse_arcade.py loads that
+  file before importing the bot.
+- The launcher starts PULSE-VOICE privately on 127.0.0.1:8765. Do not expose
+  port 8765 publicly. The normal Botkeep PORT remains reserved for the bot's
+  health server.
 
-2) PULSE ACCOUNT service
-- Set Railway Root Directory to /PULSE-VOICE if deploying from the same repository,
-  or put app.py and requirements.txt at the root of its own repository.
-- Start command: uvicorn app:app --host 0.0.0.0 --port $PORT
-- Variables:
-  API_ID
-  API_HASH
-  TG_SESSION
-  VOICE_API_KEY = exactly the same secret used by PULSE BOT
-  TTS_VOICE = optional; default fa-IR-DilaraNeural
+REQUIRED ENVIRONMENT VARIABLES
+- BOT_TOKEN: existing Telegram bot token (already configured)
+- API_ID: Telegram application API ID
+- API_HASH: Telegram application API hash
+- TG_SESSION: authorized Telegram StringSession for the personal account
+- VOICE_API_KEY: a long random secret used for internal bot-to-voice requests
 
-3) Test
-- Ensure both the PULSE bot and personal PULSE account are members of the same group.
-- Start a group voice chat.
-- Make sure the personal account is allowed to join the voice chat.
-- The Truth or Dare game speaks the current player's turn, each selected prompt, and the game finish through the voice call.
-- Send /pulsetest in the group.
-- The bot should reply in text; the personal account should speak the test sentence.
+OPTIONAL ENVIRONMENT VARIABLES
+- OWNER_ID: Telegram numeric owner ID; the current code has a fallback.
+- TTS_VOICE: voice name; default is fa-IR-DilaraNeural
+- PULSE_VOICE_PORT: internal voice API port; default is 8765. Normally leave
+  this unchanged.
 
-IMPORTANT
-- Do not run a second polling bot with the same BOT_TOKEN. This setup registers the test command
-  inside the existing bot process.
-- Keep BOT_TOKEN, API_HASH, PULSE_SESSION and VOICE_API_KEY private; never paste them into chat
-  or commit them to GitHub.
-- The account service joins an already-active group voice chat when the first game announcement is played; it does not start the call itself.
-- A successful HTTP response means playback was accepted by PyTgCalls; confirm by listening
-  in the group to verify actual audio.
+SECURITY
+- Never commit BOT_TOKEN, API_HASH, TG_SESSION or VOICE_API_KEY to GitHub.
+- Never paste TG_SESSION or API_HASH into chat. Enter them only in Botkeep
+  Environment and set their type to Secret.
+- Do not expose the private voice API port to the public internet.
+
+TEST
+1. Wait until Botkeep shows the service as Online and the Console reports
+   that PULSE VOICE is connected and the PULSE bot has started.
+2. Add both the bot and the personal Telegram account to the same group.
+3. Start a group voice chat and ensure the personal account can join it.
+4. Send /pulsetest in the group. The bot should respond in text and the
+   personal account should attempt to speak the test sentence.
+5. Start a Truth or Dare game to test its voice announcements.
+
+A successful HTTP response means playback was accepted by PyTgCalls; it does
+not prove that audio was audible. Confirm actual sound in the group voice chat.
