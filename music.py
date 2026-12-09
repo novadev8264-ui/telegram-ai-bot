@@ -163,13 +163,13 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     await query.answer()
     state = context.user_data.get("music_search")
     if not state or state.get("chat_id") != query.message.chat_id:
-        await query.answer("این فهرست منقضی شده؛ دوباره جست‌وجو کن.", show_alert=True)
+        await query.message.reply_text("این فهرست منقضی شده؛ دوباره جست‌وجو کن.")
         return
     try:
         index = int(query.data.split(":", 1)[1])
         track = state["tracks"][index]
     except (ValueError, IndexError, KeyError):
-        await query.answer("این انتخاب معتبر نیست.", show_alert=True)
+        await query.message.reply_text("این انتخاب معتبر نیست.")
         return
 
     # Any member may select a result; playback is for the group's voice chat.
@@ -184,6 +184,7 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.message.reply_text(
             "پخش شروع نشد. مطمئن شو ویس‌چت گروه فعال است و اکانت پخش به آن دسترسی دارد."
         )
+        return
     except (httpx.HTTPError, RuntimeError):
         logger.exception("Voice music playback request failed")
         await query.message.reply_text("سرویس پخش موسیقی در دسترس نیست؛ لاگ سرویس ویس را بررسی کن.")
