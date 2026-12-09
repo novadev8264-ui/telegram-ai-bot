@@ -269,6 +269,8 @@ async def music_control(
     state = _music_playback.get(chat_id)
     try:
         if request.action == "pause":
+            if not state:
+                raise HTTPException(status_code=404, detail="No active music playback")
             await voice_calls.pause(chat_id)
             if state and state.get("paused_at") is None:
                 now = asyncio.get_running_loop().time()
@@ -276,7 +278,9 @@ async def music_control(
                 state["paused_at"] = now
             return {"ok": True, "action": "paused"}
         if request.action == "resume":
-            if state and state.get("paused_at") is not None and state.pop("pending_reconfigure", False):
+            if not state:
+                raise HTTPException(status_code=404, detail="No active music playback")
+            if state.get("paused_at") is not None and state.pop("pending_reconfigure", False):
                 await _restart_music_stream(chat_id, state)
             else:
                 await voice_calls.resume(chat_id)
