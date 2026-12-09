@@ -6,6 +6,7 @@ this module never substitutes an unrelated cover/remix when an exact match
 cannot be established.
 """
 import asyncio
+import html
 import json
 import logging
 import os
@@ -69,10 +70,39 @@ def _get_player_media(context):
 async def _send_player_panel(bot, chat_id, panel_text, keyboard, context):
     media = _get_player_media(context)
     if media.get("type") == "photo" and media.get("file_id"):
-        return await bot.send_photo(chat_id, media["file_id"], caption=panel_text, reply_markup=keyboard)
+        return await bot.send_photo(chat_id, media["file_id"], caption=panel_text, parse_mode="HTML", reply_markup=keyboard)
     if media.get("type") == "animation" and media.get("file_id"):
-        return await bot.send_animation(chat_id, media["file_id"], caption=panel_text, reply_markup=keyboard)
-    return await bot.send_message(chat_id, panel_text, reply_markup=keyboard)
+        return await bot.send_animation(chat_id, media["file_id"], caption=panel_text, parse_mode="HTML", reply_markup=keyboard)
+    return await bot.send_message(chat_id, panel_text, parse_mode="HTML", reply_markup=keyboard)
+
+
+def _requester_html(track):
+    user_id = track.get("requester_id")
+    username = (track.get("requester_username") or "").strip().lstrip("@")
+    display = f"@{username}" if username else str(track.get("requester") or "عضو گروه")
+    escaped = html.escape(display)
+    return f'<a href="tg://user?id={int(user_id)}">{escaped}</a>' if user_id else escaped
+
+
+def _player_caption(track, play_type="خودکار", position=0):
+    duration = max(1, int(track.get("duration") or 1))
+    position = max(0, min(duration, int(position or 0)))
+    mm, ss = divmod(position, 60)
+    tm, ts = divmod(duration, 60)
+    filled = min(20, int(20 * position / duration))
+    bar = "━" * filled + "─" * (20 - filled)
+    album = html.escape(str(track.get("album") or "تک‌آهنگ"))
+    title = html.escape(str(track.get("title") or "آهنگ"))
+    artist = html.escape(str(track.get("artist") or "هنرمند نامشخص"))
+    return (
+        "▪️ موزیک در حال پخش می‌باشد.\\n"
+        f"▪️ نوع پخش: از طریق {html.escape(play_type)}\\n"
+        "▪️ محل پخش: گروه\\n"
+        f"▪️ درخواست کننده: {_requester_html(track)}\\n\\n"
+        f"🎵 {title} — {artist}\\n"
+        f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\\n"
+        f"💿 {album}"
+    )
 
 async def _music_user_allowed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
     """Group-local music permission: admins/creator plus explicitly promoted members."""
@@ -473,15 +503,11 @@ async def _start_track_from_message(update: Update, context: ContextTypes.DEFAUL
         await message.reply_text("❌ پخش شروع نشد؛ ویس‌چت گروه و اتصال اکانت پخش را بررسی کن.")
         return
     minutes, seconds = divmod(track["duration"], 60)
-    requester = update.effective_user.full_name if update.effective_user else "عضو گروه"
-    panel_text = (
-        "🎧 موزیک در حال پخش می‌باشد.\\n"
-        "نوع پخش: دستی\\nمحل پخش: گروه\\n"
-        f"درخواست‌کننده: {requester}\\n"
-        f"🎵 {track['title']} — {track['artist']}\\n"
-        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\\n"
-        f"💿 {track.get('album', 'تک‌آهنگ')}"
-    )
+    user = update.effective_user
+    requester = user.full_name if user else "عضو گروه"
+    track = {**track, "requester": requester, "requester_id": user.id if user else None,
+             "requester_username": user.username if user else None, "play_type": "دستی"}
+    panel_text = _player_caption(track, play_type="دستی", position=0)
     tasks = context.application.bot_data.setdefault("music_player_tasks", {})
     old_task = tasks.get(chat_id)
     if old_task and not old_task.done():
@@ -495,14 +521,14 @@ async def _start_track_from_message(update: Update, context: ContextTypes.DEFAUL
         panel_media_type = None
     player_state = context.application.bot_data.setdefault("music_player_state", {})
     player_state[chat_id] = {
-        "track": {**track, "requester": requester},
+        "track": track,
         "panel_text": panel_text,
         "media_type": panel_media_type,
         "panel_message_id": panel.message_id,
     }
     tasks[chat_id] = context.application.create_task(
         _player_progress_loop(context.bot, chat_id, panel.message_id,
-                              {**track, "requester": requester}, panel_media_type)
+                              track, panel_media_type)
     )
     await message.reply_text("▶️ پخش آهنگ در ویس‌چت شروع شد.")
 
@@ -576,35 +602,31 @@ async def _search_and_show(update, context, query):
         video_lines.extend(f"{i}. {video['title']} — {video['channel']}" for i, video in enumerate(videos, 1))
         await message.reply_text("\n".join(video_lines), reply_markup=_results_keyboard([], videos, query))
 
-def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False):
-    return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("▶️ ادامه" if paused else "⏸ مکث", callback_data=f"player:{chat_id}:resume" if paused else f"player:{chat_id}:pause"),
-            InlineKeyboardButton("⏹ توقف", callback_data=f"player:{chat_id}:stop"),
-        ],
-        [
-            InlineKeyboardButton("⏪ ۶۰", callback_data=f"player:{chat_id}:seek_back_60"),
-            InlineKeyboardButton("⏪ ۳۰", callback_data=f"player:{chat_id}:seek_back"),
-            InlineKeyboardButton("۳۰ ⏩", callback_data=f"player:{chat_id}:seek_forward"),
-            InlineKeyboardButton("۶۰ ⏩", callback_data=f"player:{chat_id}:seek_forward_60"),
-        ],
-        [
-            InlineKeyboardButton("🔉 صدا −", callback_data=f"player:{chat_id}:volume_down"),
-            InlineKeyboardButton("🔊 صدا +", callback_data=f"player:{chat_id}:volume_up"),
-            InlineKeyboardButton("🔕" if not muted else "🔔", callback_data=f"player:{chat_id}:mute" if not muted else f"player:{chat_id}:unmute"),
-        ],
-        [
-            InlineKeyboardButton("🐢 سرعت −", callback_data=f"player:{chat_id}:speed_down"),
-            InlineKeyboardButton("🐇 سرعت +", callback_data=f"player:{chat_id}:speed_up"),
-            InlineKeyboardButton("↩️ سرعت عادی", callback_data=f"player:{chat_id}:speed_reset"),
-        ],
-        [
-            InlineKeyboardButton("🎚 عادی", callback_data=f"player:{chat_id}:eq_flat"),
-            InlineKeyboardButton("🔊 بیس", callback_data=f"player:{chat_id}:eq_bass"),
-            InlineKeyboardButton("🎤 صدا", callback_data=f"player:{chat_id}:eq_vocal"),
-            InlineKeyboardButton("✨ زیر", callback_data=f"player:{chat_id}:eq_treble"),
-        ],
-    ])
+def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False,
+                     speed: float = 1.0, eq: str = "flat", eq_open: bool = False):
+    eq_labels = {"flat": "عادی", "bass": "بیس", "vocal": "صدا", "treble": "زیر"}
+    rows = [
+        [InlineKeyboardButton("▶️ ادامه" if paused else "⏸ مکث", callback_data=f"player:{chat_id}:resume" if paused else f"player:{chat_id}:pause"),
+         InlineKeyboardButton("⏹ توقف", callback_data=f"player:{chat_id}:stop")],
+        [InlineKeyboardButton("⏪ ۶۰", callback_data=f"player:{chat_id}:seek_back_60"),
+         InlineKeyboardButton("⏪ ۳۰", callback_data=f"player:{chat_id}:seek_back"),
+         InlineKeyboardButton("۳۰ ⏩", callback_data=f"player:{chat_id}:seek_forward"),
+         InlineKeyboardButton("۶۰ ⏩", callback_data=f"player:{chat_id}:seek_forward_60")],
+        [InlineKeyboardButton("+", callback_data=f"player:{chat_id}:volume_up"),
+         InlineKeyboardButton("🔕 بی‌صدا" if not muted else "🔔 باصدا", callback_data=f"player:{chat_id}:mute" if not muted else f"player:{chat_id}:unmute"),
+         InlineKeyboardButton("−", callback_data=f"player:{chat_id}:volume_down")],
+        [InlineKeyboardButton("🐢 −", callback_data=f"player:{chat_id}:speed_down"),
+         InlineKeyboardButton(f"⚡ {float(speed):.1f}x", callback_data=f"player:{chat_id}:speed_info"),
+         InlineKeyboardButton("🐇 +", callback_data=f"player:{chat_id}:speed_up")],
+        [InlineKeyboardButton(f"🎚 اکولایزر : {eq_labels.get(eq, 'عادی')}", callback_data=f"player:{chat_id}:eq_menu")],
+    ]
+    if eq_open:
+        rows.append([InlineKeyboardButton("بیس", callback_data=f"player:{chat_id}:eq_bass"),
+                     InlineKeyboardButton("صدا", callback_data=f"player:{chat_id}:eq_vocal"),
+                     InlineKeyboardButton("زیر", callback_data=f"player:{chat_id}:eq_treble"),
+                     InlineKeyboardButton("عادی", callback_data=f"player:{chat_id}:eq_flat")])
+    rows.append([InlineKeyboardButton("🔽 بستن پنل", callback_data=f"player:{chat_id}:close")])
+    return InlineKeyboardMarkup(rows)
 
 
 async def _player_control_request(chat_id: int, action: str):
@@ -638,28 +660,22 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict,
             bar = "━" * filled + "─" * (20 - filled)
             mm, ss = divmod(position, 60)
             tm, ts = divmod(duration, 60)
-            panel = (
-                "🎧 موزیک در حال پخش می‌باشد.\n"
-                "نوع پخش: خودکار\n"
-                "محل پخش: گروه\n"
-                f"درخواست‌کننده: {track.get('requester', 'عضو گروه')}\n"
-                f"🎵 {track['title']} — {track['artist']}\n"
-                f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\n"
-                f"💿 {track.get('album', 'تک‌آهنگ')}"
-            )
+            panel = _player_caption(track, play_type=track.get("play_type", "خودکار"), position=position)
             if media_type in {"photo", "animation"}:
                 await bot.edit_message_caption(
                     chat_id=chat_id,
                     message_id=message_id,
                     caption=panel,
-                    reply_markup=_player_keyboard(chat_id, paused, muted),
+                    parse_mode="HTML",
+                    reply_markup=_player_keyboard(chat_id, paused, muted, result.get("speed", 1.0), result.get("eq", "flat")),
                 )
             else:
                 await bot.edit_message_text(
                     chat_id=chat_id,
                     message_id=message_id,
                     text=panel,
-                    reply_markup=_player_keyboard(chat_id, paused, muted),
+                    parse_mode="HTML",
+                    reply_markup=_player_keyboard(chat_id, paused, muted, result.get("speed", 1.0), result.get("eq", "flat")),
                 )
         except Exception as exc:
             # The panel may have been closed/deleted; stop updating without stopping playback.
