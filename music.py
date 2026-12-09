@@ -435,23 +435,36 @@ async def _start_track_from_message(update: Update, context: ContextTypes.DEFAUL
         await message.reply_text("❌ پخش شروع نشد؛ ویس‌چت گروه و اتصال اکانت پخش را بررسی کن.")
         return
     minutes, seconds = divmod(track["duration"], 60)
+    requester = update.effective_user.full_name if update.effective_user else "عضو گروه"
     panel_text = (
-        "🎧 موزیک در حال پخش می‌باشد.\n"
-        "نوع پخش: دستی\nمحل پخش: گروه\n"
-        f"درخواست‌کننده: {update.effective_user.full_name}\n"
-        f"🎵 {track['title']} — {track['artist']}\n"
-        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\n"
+        "🎧 موزیک در حال پخش می‌باشد.\\n"
+        "نوع پخش: دستی\\nمحل پخش: گروه\\n"
+        f"درخواست‌کننده: {requester}\\n"
+        f"🎵 {track['title']} — {track['artist']}\\n"
+        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\\n"
         f"💿 {track.get('album', 'تک‌آهنگ')}"
     )
     tasks = context.application.bot_data.setdefault("music_player_tasks", {})
     old_task = tasks.get(chat_id)
     if old_task and not old_task.done():
         old_task.cancel()
-    panel = await _send_player_panel(context.bot, chat_id, panel_text, _player_keyboard(chat_id), context)
-    context.application.bot_data.setdefault("music_player_tasks", {})[chat_id] = context.application.create_task(
+    try:
+        panel = await _send_player_panel(context.bot, chat_id, panel_text, _player_keyboard(chat_id), context)
+        panel_media_type = _get_player_media(context).get("type")
+    except Exception:
+        logger.exception("Could not send player media panel; falling back to text")
+        panel = await message.reply_text(panel_text, reply_markup=_player_keyboard(chat_id))
+        panel_media_type = None
+    player_state = context.application.bot_data.setdefault("music_player_state", {})
+    player_state[chat_id] = {
+        "track": {**track, "requester": requester},
+        "panel_text": panel_text,
+        "media_type": panel_media_type,
+        "panel_message_id": panel.message_id,
+    }
+    tasks[chat_id] = context.application.create_task(
         _player_progress_loop(context.bot, chat_id, panel.message_id,
-                              {**track, "requester": update.effective_user.full_name},
-                              _get_player_media(context).get("type"))
+                              {**track, "requester": requester}, panel_media_type)
     )
     await message.reply_text("▶️ پخش آهنگ در ویس‌چت شروع شد.")
 
