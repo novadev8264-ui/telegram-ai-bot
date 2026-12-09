@@ -384,6 +384,7 @@ async def play_uploaded_media(
     x_media_filename: str | None = Header(default=None),
     x_media_content_type: str | None = Header(default=None),
     x_media_duration: str | None = Header(default="0"),
+    x_media_audio_only: str | None = Header(default="false"),
 ):
     """Receive a bounded Telegram upload and play it in the group's active call."""
     verify_key(x_voice_key)
@@ -422,9 +423,12 @@ async def play_uploaded_media(
             with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp:
                 media_path = Path(temp.name)
                 temp.write(payload)
-            if x_media_kind == "video":
+            audio_only = (x_media_audio_only or "false").strip().lower() in {"1", "true", "yes"}
+            if x_media_kind == "video" and not audio_only:
                 stream = MediaStream(str(media_path), AudioQuality.HIGH, VideoQuality.HD_720p)
             else:
+                # For reply commands in a voice chat, decode the video's audio track only.
+                # FFmpeg/PyTgCalls reads the container and ignores its video stream.
                 stream = MediaStream(str(media_path), video_flags=MediaStream.Flags.IGNORE)
             await voice_calls.play(chat_id, stream)
             cleanup_after = (duration if duration else 1800) + 60
