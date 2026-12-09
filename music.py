@@ -389,7 +389,6 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
 
 async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
     try:
         _, raw_chat_id, raw_message_id, raw_index = query.data.split(":", 3)
         chat_id = int(raw_chat_id)
@@ -412,9 +411,10 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     try:
         track = state["tracks"][index]
     except (ValueError, IndexError, KeyError):
-        await query.message.reply_text("این انتخاب معتبر نیست.")
+        await query.answer("این انتخاب معتبر نیست.", show_alert=True)
         return
 
+    await query.answer()
     # Any member may select a result; playback is for the group's voice chat.
     await query.edit_message_text(
         f"🎵 انتخاب شد: {track['title']} — {track['artist']}\n"
