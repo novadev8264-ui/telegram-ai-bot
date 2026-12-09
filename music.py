@@ -6,9 +6,11 @@ this module never substitutes an unrelated cover/remix when an exact match
 cannot be established.
 """
 import asyncio
+import json
 import logging
 import os
 import re
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -23,6 +25,38 @@ from telegram.ext import (
 )
 
 logger = logging.getLogger("PULSE.MUSIC")
+BOT_CREATOR_ID = int(os.getenv("BOT_CREATOR_ID", "7361198009"))
+PLAYER_MEDIA_FILE = Path(os.getenv("PLAYER_MEDIA_CONFIG", str(Path(__file__).with_name("player_media.json"))))
+
+
+def _load_player_media():
+    try:
+        data = json.loads(PLAYER_MEDIA_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _save_player_media(data):
+    PLAYER_MEDIA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = PLAYER_MEDIA_FILE.with_suffix(PLAYER_MEDIA_FILE.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(PLAYER_MEDIA_FILE)
+
+
+def _get_player_media(context):
+    if "player_media" not in context.application.bot_data:
+        context.application.bot_data["player_media"] = _load_player_media()
+    return context.application.bot_data["player_media"]
+
+
+async def _send_player_panel(bot, chat_id, panel_text, keyboard, context):
+    media = _get_player_media(context)
+    if media.get("type") == "photo" and media.get("file_id"):
+        return await bot.send_photo(chat_id, media["file_id"], caption=panel_text, reply_markup=keyboard)
+    if media.get("type") == "animation" and media.get("file_id"):
+        return await bot.send_animation(chat_id, media["file_id"], caption=panel_text, reply_markup=keyboard)
+    return await bot.send_message(chat_id, panel_text, reply_markup=keyboard)
 JAMENDO_API = "https://api.jamendo.com/v3.0/tracks/"
 VOICE_TIMEOUT = httpx.Timeout(90.0, connect=12.0)
 
@@ -192,6 +226,49 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if not message or not message.text:
         return
 
+    # Player artwork is configured in the group chat, never inside the voice call.
+    command = message.text.strip()
+    if command in {"تنظیم عکس پلیر", "تنظیم گیف پلیر", "حذف عکس پلیر", "حذف گیف پلیر"}:
+        user_id = update.effective_user.id if update.effective_user else 0
+        if user_id != BOT_CREATOR_ID:
+            await message.reply_text("⛔ فقط سازنده ربات اجازه تغییر عکس و گیف پلیر را دارد.")
+            return
+        media_store = _get_player_media(context)
+        target = message.reply_to_message
+        if command.startswith("تنظیم "):
+            if not target:
+                await message.reply_text("ابتدا عکس یا گیف را بفرست، سپس روی همان پیام ریپلای کن و دستور تنظیم را بنویس.")
+                return
+            if command == "تنظیم عکس پلیر":
+                if not target.photo:
+                    await message.reply_text("برای تنظیم عکس، باید روی پیامِ حاوی عکس ریپلای کنی.")
+                    return
+                media_store.clear()
+                media_store.update({"type": "photo", "file_id": target.photo[-1].file_id})
+                success = "عکس پلیر تنظیم شد"
+            else:
+                if not target.animation:
+                    await message.reply_text("برای تنظیم گیف، باید روی پیامِ حاوی GIF ریپلای کنی.")
+                    return
+                media_store.clear()
+                media_store.update({"type": "animation", "file_id": target.animation.file_id})
+                success = "گیف پلیر تنظیم شد"
+        else:
+            expected = "photo" if command == "حذف عکس پلیر" else "animation"
+            if media_store.get("type") != expected:
+                await message.reply_text("این نوع رسانه برای پلیر تنظیم نشده است.")
+                return
+            media_store.clear()
+            success = "عکس پلیر حذف شد" if expected == "photo" else "گیف پلیر حذف شد"
+        try:
+            _save_player_media(media_store)
+        except OSError:
+            logger.exception("Could not persist player media settings")
+            await message.reply_text("❌ تنظیم انجام شد اما ذخیره پایدار فایل ممکن نشد؛ فضای ذخیره‌سازی میزبان را بررسی کن.")
+            return
+        await message.reply_text(success)
+        return
+
     instagram_post = _instagram_post_from_text(message.text)
     if instagram_post:
         keyboard = InlineKeyboardMarkup([
@@ -313,7 +390,7 @@ async def _player_control_request(chat_id: int, action: str):
     return result
 
 
-async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict):
+async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict, media_type=None):
     duration = max(1, int(track.get("duration") or 1))
     while True:
         await asyncio.sleep(10)
@@ -333,12 +410,20 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict)
                 f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\n"
                 f"💿 {track.get('album', 'تک‌آهنگ')}"
             )
-            await bot.edit_message_text(
-                chat_id=chat_id,
-                message_id=message_id,
-                text=panel,
-                reply_markup=_player_keyboard(chat_id),
-            )
+            if media_type in {"photo", "animation"}:
+                await bot.edit_message_caption(
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    caption=panel,
+                    reply_markup=_player_keyboard(chat_id),
+                )
+            else:
+                await bot.edit_message_text(
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    text=panel,
+                    reply_markup=_player_keyboard(chat_id),
+                )
         except Exception as exc:
             # The panel may have been closed/deleted; stop updating without stopping playback.
             logger.debug("Player panel update stopped: %s", type(exc).__name__)
@@ -474,10 +559,22 @@ async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     old_task = tasks.get(chat_id)
     if old_task and not old_task.done():
         old_task.cancel()
-    panel = await query.message.reply_text(panel_text, reply_markup=_player_keyboard(chat_id))
+    try:
+        panel = await _send_player_panel(
+            context.bot, chat_id, panel_text, _player_keyboard(chat_id), context
+        )
+    except Exception:
+        logger.exception("Could not send media player panel; falling back to text")
+        panel = await query.message.reply_text(panel_text, reply_markup=_player_keyboard(chat_id))
+        panel_media_type = None
+    else:
+        panel_media_type = _get_player_media(context).get("type")
     tasks[chat_id] = context.application.create_task(
-        _player_progress_loop(context.bot, chat_id, panel.message_id,
-                              {**track, "requester": query.from_user.full_name})
+        _player_progress_loop(
+            context.bot, chat_id, panel.message_id,
+            {**track, "requester": query.from_user.full_name},
+            panel_media_type,
+        )
     )
 
 
