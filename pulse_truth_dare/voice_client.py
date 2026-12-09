@@ -95,11 +95,9 @@ async def stop_voice_client():
     global _client, _calls
 
     async with _start_lock:
-        if _calls is not None:
-            try:
-                await _calls.stop()
-            finally:
-                _calls = None
+        # PyTgCalls 3.0.1 is stopped by disconnecting its underlying
+        # Telethon client; it does not expose a public stop() method.
+        _calls = None
 
         if _client is not None:
             try:
