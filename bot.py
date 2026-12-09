@@ -24,19 +24,29 @@ async def pulse_ping_command(
     if message is None or chat is None:
         return
 
-    started = time.perf_counter()
-    received = time.perf_counter() - started
+    # Measure a real Telegram Bot API round trip.
+    receive_duration = None
+    try:
+        receive_started = time.perf_counter()
+        await context.bot.get_me()
+        receive_duration = time.perf_counter() - receive_started
+    except Exception:
+        logger.exception("Could not measure PULSE BOT Telegram response time")
+
     send_started = time.perf_counter()
     bot_message = await message.reply_text(
-        "⚪ ربات اصلی اکنون آنلاین می باشد .\n"
-        "↓ زمان دریافت : در حال محاسبه\n"
+        "🎆 ربات اصلی اکنون آنلاین می باشد .\\n"
+        "↓ زمان دریافت : در حال محاسبه\\n"
         "↑ زمان ارسال : در حال محاسبه"
     )
     send_duration = time.perf_counter() - send_started
+    receive_label = (
+        f"{receive_duration:.3f}" if receive_duration is not None else "نامشخص"
+    )
     try:
         await bot_message.edit_text(
-            "⚪ ربات اصلی اکنون آنلاین می باشد .\n"
-            f"↓ زمان دریافت : {received:.3f}\n"
+            "🎆 ربات اصلی اکنون آنلاین می باشد .\\n"
+            f"↓ زمان دریافت : {receive_label}\\n"
             f"↑ زمان ارسال : {send_duration:.3f}"
         )
     except Exception:
@@ -47,7 +57,7 @@ async def pulse_ping_command(
 
     if not voice_url or not voice_key:
         await bot_message.edit_text(
-            "⚪ ربات اصلی آنلاین است؛ 🔴 ارتباط با PULSE ACCOUNT تنظیم نشده است."
+            "🎆 ربات اصلی آنلاین است؛ 🔴 ارتباط با PULSE ACCOUNT تنظیم نشده است."
         )
         return
 
@@ -68,17 +78,18 @@ async def pulse_ping_command(
                 response.text[:500],
             )
             await bot_message.edit_text(
-                "⚪ ربات اصلی آنلاین است؛ 🔴 پیام PULSE ACCOUNT ارسال نشد. لاگ سرویس اکانت را بررسی کن."
+                "🎆 ربات اصلی آنلاین است؛ 🔴 پیام PULSE ACCOUNT ارسال نشد. لاگ سرویس اکانت را بررسی کن."
             )
     except httpx.RequestError:
         logger.exception("Could not reach PULSE ACCOUNT ping endpoint")
         await bot_message.edit_text(
-            "⚪ ربات اصلی آنلاین است؛ 🔴 اتصال به PULSE ACCOUNT برقرار نشد."
+            "🎆 ربات اصلی آنلاین است؛ 🔴 اتصال به PULSE ACCOUNT برقرار نشد."
         )
     except Exception:
         logger.exception("Unexpected PULSE ping error")
-        await bot_message.edit_text("⚪ ربات اصلی آنلاین است؛ 🔴 هنگام اجرای پینگ خطای غیرمنتظره رخ داد.")
-
+        await bot_message.edit_text(
+            "🎆 ربات اصلی آنلاین است؛ 🔴 هنگام اجرای پینگ خطای غیرمنتظره رخ داد."
+        )
 
 def register_pulse_test(application):
     # فرمان فارسی و فرمان انگلیسی؛ دستور قبلی نیز برای سازگاری حفظ می‌شود.
