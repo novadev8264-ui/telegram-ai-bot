@@ -28,14 +28,14 @@ QUESTION_BANK = {
             "آخرین باری که از ته دل خندیدی چه زمانی بود؟",
             "تا حالا شده چیزی را پنهان کنی تا کسی ناراحت نشود؟",
             "بیشتر از همه از چه چیزی می‌ترسی؟",
-            "یک عادت عجیب خودت را بگو.",
-            "اگر می‌توانستی یک مهارت را فوری یاد بگیری، چه بود؟",
+            "اگر دوستانت قرار بود برایت یک لقب بامزه انتخاب کنند، چه لقبی می‌گذاشتند؟",
+            "اگر فردا صبح با یک مهارت فوق‌العاده بیدار می‌شدی، دوست داشتی چه مهارتی باشد؟",
             "خاطره‌ای که هیچ‌وقت فراموش نمی‌کنی چیست؟",
             "تا حالا شده درباره کسی قضاوت کنی و بعد نظرت عوض شود؟",
             "اگر یک روز کامل وقت آزاد داشته باشی، چطور می‌گذرانی؟",
-            "کدام کتاب، فیلم یا بازی بیشتر در ذهنت مانده است؟",
+            "اگر زندگی‌ات یک فیلم بود، اسم فیلم و ژانرش چه می‌شد؟",
             "چه چیزی را دوست داری امسال تجربه کنی؟",
-            "در کار گروهی معمولاً چه نقشی داری؟",
+            "اگر گروه شما یک تیم مسابقه‌ای بود، تو چه نقشی داشتی و چرا؟",
             "کدام مهارت روزمره را دوست داری بهتر انجام بدهی؟",
             "اگر می‌توانستی به گذشته یک توصیه کوتاه بدهی، چه می‌گفتی؟",
             "چه موضوعی هست که دوست داری بیشتر درباره‌اش یاد بگیری؟",
@@ -47,17 +47,17 @@ QUESTION_BANK = {
             "اگر بتوانی یک روز را دوباره تجربه کنی، کدام روز را انتخاب می‌کنی؟"
         ],
         "dare": [
-            "با صدای گوینده اخبار یک جمله بگو.",
+            "خبر فوری و خنده‌دار گروه را با لحن گوینده اخبار اعلام کن!",
             "اسم سه خوراکی را در پنج ثانیه بگو.",
             "یک تعریف صادقانه از بازیکن سمت راستت بکن.",
             "تا نوبت بعدی فقط با یک کلمه جواب بده.",
             "یک جمله را با لحن ربات‌ها بیان کن.",
             "یک ضرب‌المثل را با زبان خودت توضیح بده.",
             "یک آهنگ را بدون گفتن اسمش زمزمه کن.",
-            "یک داستان کوتاه با سه کلمه تصادفی بساز.",
+            "با سه کلمه‌ای که گروه انتخاب می‌کند، در ۲۰ ثانیه یک داستان عجیب و بامزه بساز!",
             "نام پنج شهر را در ده ثانیه بگو.",
             "یک جمله را با لحن گزارشگر ورزشی بیان کن.",
-            "یک شیء نزدیکت را طوری معرفی کن که انگار اختراع بزرگی است.",
+            "یک وسیله معمولی اطرافت را مثل یک اختراع میلیاردی تبلیغ کن!",
             "یک چیستان ساده برای گروه تعریف کن.",
             "یک خاطره بامزه از مدرسه یا کار گروهی تعریف کن.",
             "یک جمله بساز که همه کلماتش با یک حرف شروع شوند.",
@@ -66,7 +66,7 @@ QUESTION_BANK = {
             "تا نوبت بعدی هر جمله را با یک کلمه مثبت تمام کن.",
             "سه کاربرد غیرمعمول برای یک مداد نام ببر.",
             "یک شخصیت خیالی بساز و خودش را معرفی کن.",
-            "یک جمله را طوری بگو که انگار در یک مسابقه تلویزیونی هستی."
+            "مثل مجری مسابقه تلویزیونی، بازیکن بعدی را با هیجان معرفی کن!"
         ],
     },
     "positive": {
@@ -195,8 +195,14 @@ def mention(user):
     return f'<a href="tg://user?id={user.id}">{html.escape(player_name(user))}</a>'
 
 
-def setup_keyboard():
+def setup_keyboard(voice="female"):
+    female_label = "🎙 صدای زنانه ✓" if voice == "female" else "🎙 صدای زنانه"
+    male_label = "🎙 صدای مردانه ✓" if voice == "male" else "🎙 صدای مردانه"
     return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(female_label, callback_data="td:voice:female"),
+            InlineKeyboardButton(male_label, callback_data="td:voice:male"),
+        ],
         [
             InlineKeyboardButton("معمولی", callback_data="td:mode:ordinary"),
             InlineKeyboardButton("مثبت", callback_data="td:mode:positive"),
@@ -394,21 +400,22 @@ async def show_turn(chat_id, context):
         f"نوبت {player_name(player)} است. سؤال شماره {number}. "
         "لطفاً حقیقت یا جرأت را انتخاب کن.",
         context,
+        game.get("voice", "female"),
     )
 
 
-async def send_question_audio(chat_id, question, context):
+async def send_question_audio(chat_id, question, context, voice="female"):
     voice_api_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
     voice_api_key = os.getenv("VOICE_API_KEY", "").strip()
     if not voice_api_url or not voice_api_key:
         logger.error("VOICE_API_URL or VOICE_API_KEY is not configured")
         return
     try:
-        timeout = httpx.Timeout(150.0, connect=15.0)
+        timeout = httpx.Timeout(30.0, connect=8.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 f"{voice_api_url}/play",
-                json={"chat_id": chat_id, "text": question},
+                json={"chat_id": chat_id, "text": question, "voice": voice},
                 headers={"X-Voice-Key": voice_api_key},
             )
             response.raise_for_status()
@@ -462,6 +469,7 @@ async def send_question(chat_id, player, game, context):
         chat_id,
         f"نوبت {player_name(player)} است. {label}. {question}",
         context,
+        game.get("voice", "female"),
     )
 
 
@@ -506,6 +514,7 @@ async def start_game(update, context):
         "owner_id": user.id,
         "mode": None,
         "count": None,
+        "voice": "female",
         "panel_message_id": sent.message_id,
     }
 
@@ -553,7 +562,7 @@ async def game_callback(update, context):
         await query.edit_message_text("❌ پنل ساخت بازی لغو شد.")
         return
 
-    if action in ("back_mode", "back_count", "mode", "count", "delivery"):
+    if action in ("back_mode", "back_count", "mode", "count", "delivery", "voice"):
         setup = SETUPS.get(chat_id)
         if not setup or setup["panel_message_id"] != query.message.message_id:
             await query.answer("این پنل دیگر فعال نیست.", show_alert=True)
@@ -564,7 +573,7 @@ async def game_callback(update, context):
 
         if action == "back_mode":
             await query.answer()
-            await query.edit_message_text("حالت سؤال‌ها را انتخاب کن:", reply_markup=setup_keyboard())
+            await query.edit_message_text("حالت سؤال‌ها را انتخاب کن:", reply_markup=setup_keyboard(setup.get("voice", "female")))
             return
         if action == "back_count":
             await query.answer()
@@ -575,6 +584,15 @@ async def game_callback(update, context):
             await query.answer("اطلاعات انتخاب ناقص است.", show_alert=True)
             return
         value = data[2]
+
+        if action == "voice":
+            if value not in ("female", "male"):
+                await query.answer("صدای انتخابی معتبر نیست.", show_alert=True)
+                return
+            setup["voice"] = value
+            await query.answer("صدای مردانه انتخاب شد." if value == "male" else "صدای زنانه انتخاب شد.")
+            await query.edit_message_reply_markup(reply_markup=setup_keyboard(value))
+            return
 
         if action == "mode":
             if value not in QUESTIONS:
@@ -613,6 +631,7 @@ async def game_callback(update, context):
                 "mode": setup["mode"],
                 "question_count": setup["count"],
                 "delivery": value,
+                "voice": setup.get("voice", "female"),
                 "progress": {user.id: 0},
                 "used": {},
                 "turn": 0,
@@ -631,6 +650,7 @@ async def game_callback(update, context):
                 f"حالت: {MODE_NAMES[game['mode']]}\n"
                 f"سؤال برای هر بازیکن: {game['question_count']}\n"
                 f"روش ارسال: {'خصوصی' if value == 'private' else 'داخل گروه'}\n"
+                f"صدای گوینده: {'مردانه' if game['voice'] == 'male' else 'زنانه'}\n"
                 "حداکثر بازیکنان: ۱۰\n\n"
                 "برای ورود به بازی دکمه پیوستن را بزنید.\n"
                 "حداقل دو بازیکن برای شروع لازم است.\n\n"
