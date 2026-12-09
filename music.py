@@ -329,6 +329,8 @@ def _telegram_media_info(message):
         media, kind = message.voice, "audio"
     elif message.video:
         media, kind = message.video, "video"
+    elif message.video_note:
+        media, kind = message.video_note, "video"
     elif message.document:
         media = message.document
         mime = (media.mime_type or "").lower()
