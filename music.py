@@ -552,7 +552,7 @@ async def _start_track_from_message(update: Update, context: ContextTypes.DEFAUL
         old_task.cancel()
     try:
         panel = await _send_player_panel(context.bot, chat_id, panel_text, _player_keyboard(chat_id), context)
-        panel_media_type = _get_player_media(context).get("type")
+        panel_media_type = _player_media_type(context)
     except Exception:
         logger.exception("Could not send player media panel; falling back to text")
         panel = await message.reply_text(panel_text, parse_mode="HTML", reply_markup=_player_keyboard(chat_id))
@@ -907,7 +907,7 @@ async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         panel = await query.message.reply_text(panel_text, parse_mode="HTML", reply_markup=_player_keyboard(chat_id))
         panel_media_type = None
     else:
-        panel_media_type = _get_player_media(context).get("type")
+        panel_media_type = _player_media_type(context)
     tasks[chat_id] = context.application.create_task(
         _player_progress_loop(
             context.bot, chat_id, panel.message_id,
