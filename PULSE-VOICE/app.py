@@ -431,6 +431,17 @@ async def play_uploaded_media(
                 # FFmpeg/PyTgCalls reads the container and ignores its video stream.
                 stream = MediaStream(str(media_path), video_flags=MediaStream.Flags.IGNORE)
             await voice_calls.play(chat_id, stream)
+            # Register uploaded Telegram media in the shared playback state so the
+            # same pause/resume/stop/seek/speed/equalizer controls work as for tracks.
+            _music_playback[chat_id] = {
+                "path": media_path,
+                "duration": duration if duration else 1800,
+                "position": 0.0,
+                "started_at": asyncio.get_running_loop().time(),
+                "paused_at": None,
+                "speed": 1.0,
+                "eq": "flat",
+            }
             cleanup_after = (duration if duration else 1800) + 60
             asyncio.create_task(cleanup_audio(media_path, cleanup_after))
             media_path = None
