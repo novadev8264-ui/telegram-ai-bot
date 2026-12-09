@@ -350,6 +350,10 @@ async def create_mafia_game(
     if query is None:
         return
 
+    if not query.message or query.message.chat.type not in ("group", "supergroup"):
+        await query.answer("بازی مافیا فقط داخل گروه ساخته می‌شود.", show_alert=True)
+        return
+
     await query.answer()
 
     user = query.from_user
