@@ -403,7 +403,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             if old_task and not old_task.done():
                 old_task.cancel()
             tasks[message.chat_id] = context.application.create_task(
-                _player_progress_loop(context.bot, message.chat_id, panel.message_id, track, _get_player_media(context).get("type"))
+                _player_progress_loop(context.bot, message.chat_id, panel.message_id, track, _get_player_media(context).get("type"), context.application.bot_data.setdefault("music_eq_menu_open", {}))
             )
             await message.reply_text("✅ پنل دوباره نمایش داده شد؛ پخش بدون توقف ادامه دارد.")
         except Exception:
@@ -534,7 +534,7 @@ async def _start_track_from_message(update: Update, context: ContextTypes.DEFAUL
     }
     tasks[chat_id] = context.application.create_task(
         _player_progress_loop(context.bot, chat_id, panel.message_id,
-                              track, panel_media_type)
+                              track, panel_media_type, context.application.bot_data.setdefault("music_eq_menu_open", {}))
     )
     await message.reply_text("▶️ پخش آهنگ در ویس‌چت شروع شد.")
 
@@ -653,7 +653,7 @@ async def _player_control_request(chat_id: int, action: str):
     return result
 
 
-async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict, media_type=None):
+async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict, media_type=None, eq_menu_state=None):
     duration = max(1, int(track.get("duration") or 1))
     while True:
         await asyncio.sleep(10)
@@ -673,7 +673,7 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict,
                     message_id=message_id,
                     caption=panel,
                     parse_mode="HTML",
-                    reply_markup=_player_keyboard(chat_id, paused, muted, result.get("speed", 1.0), result.get("eq", "flat")),
+                    reply_markup=_player_keyboard(chat_id, paused, muted, result.get("speed", 1.0), result.get("eq", "flat"), bool(eq_menu_state and eq_menu_state.get(chat_id, False))),
                 )
             else:
                 await bot.edit_message_text(
@@ -875,6 +875,7 @@ async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYP
             context.bot, chat_id, panel.message_id,
             track,
             panel_media_type,
+            context.application.bot_data.setdefault("music_eq_menu_open", {}),
         )
     )
 
