@@ -26,6 +26,18 @@ play_lock = asyncio.Lock()
 class PlayRequest(BaseModel):
     chat_id: int
     text: str = Field(min_length=1, max_length=1500)
+    voice: str = Field(default="female", pattern="^(female|male)$")
+
+
+VOICE_NAMES = {
+    "female": os.getenv("TTS_VOICE", "fa-IR-DilaraNeural"),
+    "male": os.getenv("TTS_MALE_VOICE", "fa-IR-FaridNeural"),
+}
+
+
+async def cleanup_audio(path: Path, delay: float):
+    await asyncio.sleep(delay)
+    path.unlink(missing_ok=True)
 
 
 @asynccontextmanager
@@ -121,7 +133,7 @@ async def play_audio(
 
             speech = edge_tts.Communicate(
                 request.text,
-                os.getenv("TTS_VOICE", "fa-IR-DilaraNeural"),
+                VOICE_NAMES[request.voice],
             )
 
             await speech.save(str(audio_path))
@@ -134,13 +146,14 @@ async def play_audio(
                 ),
             )
 
-            await asyncio.sleep(
-                max(8, min(120, len(request.text) / 4.5))
-            )
+            duration = max(8, min(120, len(request.text) / 4.5))
+            asyncio.create_task(cleanup_audio(audio_path, duration + 4))
+            audio_path = None
 
             return {
                 "ok": True,
                 "message": "Playback started",
+                "voice": request.voice,
             }
 
         except Exception as exc:
