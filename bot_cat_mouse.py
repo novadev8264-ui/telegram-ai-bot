@@ -25,6 +25,7 @@ from pulse_truth_dare import register_handlers as register_truth_dare_handlers
 from rock_paper_scissors import register_rps_handlers
 from fast_reaction import register_fast_reaction_handlers
 from bot import register_pulse_test
+from music import register_music_handlers
 
 
 # =================================
@@ -397,6 +398,7 @@ def main():
     register_rps_handlers(application)
     register_fast_reaction_handlers(application)
     register_pulse_test(application)
+    register_music_handlers(application)
 
     logger.info("All PULSE games registered.")
     logger.info("PULSE Games bot is ready.")
