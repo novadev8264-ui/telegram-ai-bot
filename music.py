@@ -274,6 +274,76 @@ async def _search_and_show(update, context, query):
     lines.append("نکته: لینک YouTube برای تماشا است؛ جست‌وجو به‌تنهایی اجازهٔ پخش صدای کامل در ویس‌چت را نمی‌دهد.")
     await status.edit_text("\n".join(lines), reply_markup=_results_keyboard(tracks, videos, query))
 
+def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False):
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("▶️ ادامه" if paused else "⏸ مکث", callback_data=f"player:{chat_id}:resume" if paused else f"player:{chat_id}:pause"),
+            InlineKeyboardButton("⏹ توقف", callback_data=f"player:{chat_id}:stop"),
+        ],
+        [
+            InlineKeyboardButton("🔉 کم‌کردن صدا", callback_data=f"player:{chat_id}:volume_down"),
+            InlineKeyboardButton("🔊 زیادکردن صدا", callback_data=f"player:{chat_id}:volume_up"),
+        ],
+        [InlineKeyboardButton("🔕 بی‌صدا" if not muted else "🔔 باصدا", callback_data=f"player:{chat_id}:mute" if not muted else f"player:{chat_id}:unmute")],
+    ])
+
+
+async def _player_control_request(chat_id: int, action: str):
+    voice_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
+    voice_key = os.getenv("VOICE_API_KEY", "").strip()
+    if not voice_url or not voice_key:
+        raise RuntimeError("VOICE_SERVICE_NOT_CONFIGURED")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+        response = await client.post(
+            f"{voice_url}/music/control",
+            json={"chat_id": chat_id, "action": action},
+            headers={"X-Voice-Key": voice_key},
+        )
+        response.raise_for_status()
+        result = response.json()
+    if result.get("ok") is not True:
+        raise RuntimeError("MUSIC_CONTROL_NOT_CONFIRMED")
+    return result
+
+
+async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    try:
+        _, raw_chat_id, action = query.data.split(":", 2)
+        chat_id = int(raw_chat_id)
+        if query.message.chat_id != chat_id:
+            raise ValueError("chat mismatch")
+        result = await _player_control_request(chat_id, action)
+        if action == "pause":
+            text = "⏸ موسیقی مکث شد."
+            paused, muted = True, False
+        elif action == "resume":
+            text = "▶️ پخش موسیقی ادامه پیدا کرد."
+            paused, muted = False, False
+        elif action == "stop":
+            text = "⏹ پخش موسیقی متوقف شد."
+            await query.edit_message_text(text)
+            return
+        elif action == "volume_up":
+            text = f"🔊 میزان صدا: {result.get('volume', '—')}٪"
+            paused, muted = False, False
+        elif action == "volume_down":
+            text = f"🔉 میزان صدا: {result.get('volume', '—')}٪"
+            paused, muted = False, False
+        elif action == "mute":
+            text, paused, muted = "🔕 صدا بی‌صدا شد.", False, True
+        elif action == "unmute":
+            text, paused, muted = "🔔 صدا دوباره وصل شد.", False, False
+        else:
+            return
+        await query.edit_message_reply_markup(reply_markup=_player_keyboard(chat_id, paused, muted))
+        await query.message.reply_text(text)
+    except (ValueError, httpx.HTTPError, RuntimeError):
+        logger.exception("Player button failed")
+        await query.message.reply_text("❌ اجرای این کنترل انجام نشد؛ وضعیت سرویس ویس را بررسی کن.")
+
+
 async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -307,9 +377,21 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
 
     license_text = track["license"] or "مجوز در اطلاعات نتیجه اعلام نشده"
+    duration = track["duration"]
+    minutes, seconds = divmod(duration, 60)
+    panel_text = (
+        "🎧 موزیک در حال پخش می‌باشد.\n"
+        "نوع پخش: خودکار\n"
+        f"محل پخش: گروه\n"
+        f"درخواست‌کننده: {query.from_user.full_name}\n"
+        f"🎵 {track['title']} — {track['artist']}\n"
+        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\n"
+        f"💿 {track['album']}\n"
+        f"مجوز اثر: {license_text}"
+    )
     await query.message.reply_text(
-        f"▶️ پخش شروع شد\n🎶 {track['title']} — {track['artist']}\n"
-        f"💿 {track['album']}\nمجوز اثر: {license_text}"
+        panel_text,
+        reply_markup=_player_keyboard(state["chat_id"]),
     )
 
 
