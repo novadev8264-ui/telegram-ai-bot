@@ -451,7 +451,10 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
             old_task = tasks.pop(chat_id, None)
             if old_task and not old_task.done():
                 old_task.cancel()
-            await query.edit_message_text(text)
+            if query.message.photo or query.message.animation:
+                await query.edit_message_caption(caption=text)
+            else:
+                await query.edit_message_text(text)
             return
         elif action == "volume_up":
             text = f"🔊 میزان صدا: {result.get('volume', '—')}٪"
