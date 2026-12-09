@@ -131,11 +131,12 @@ async def _request_voice_play(chat_id: int, track: dict):
     return result
 
 
-def _results_keyboard(tracks, videos, query):
+def _results_keyboard(tracks, videos, query, chat_id=None, message_id=None):
     rows = []
     for index, track in enumerate(tracks):
         label = f"🎵 {index + 1}. {track['title']} — {track['artist']}"
-        rows.append([InlineKeyboardButton(label[:60], callback_data=f"music_pick:{index}")])
+        callback = f"music_pick:{chat_id}:{message_id}:{index}"
+        rows.append([InlineKeyboardButton(label[:60], callback_data=callback)])
     for index, video in enumerate(videos, 1):
         label = f"▶️ یوتیوب {index}: {video['title']}"
         rows.append([InlineKeyboardButton(label[:60], url=video["url"])])
@@ -254,8 +255,10 @@ async def _search_and_show(update, context, query):
             )
         return
 
-    context.user_data["music_search"] = {
+    searches = context.application.bot_data.setdefault("music_searches", {})
+    searches[(message.chat_id, status.message_id)] = {
         "chat_id": message.chat_id,
+        "message_id": status.message_id,
         "tracks": tracks,
         "requester_id": update.effective_user.id if update.effective_user else 0,
     }
@@ -273,7 +276,10 @@ async def _search_and_show(update, context, query):
             lines.append(f"{i}. {video['title']} — {video['channel']}")
         lines.append("")
     lines.append("نکته: لینک YouTube برای تماشا است؛ جست‌وجو به‌تنهایی اجازهٔ پخش صدای کامل در ویس‌چت را نمی‌دهد.")
-    await status.edit_text("\n".join(lines), reply_markup=_results_keyboard(tracks, videos, query))
+    await status.edit_text(
+        "\n".join(lines),
+        reply_markup=_results_keyboard(tracks, videos, query, message.chat_id, status.message_id),
+    )
 
 def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False):
     return InlineKeyboardMarkup([
@@ -356,6 +362,10 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
             paused, muted = False, False
         elif action == "stop":
             text = "⏹ پخش موسیقی متوقف شد."
+            tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+            old_task = tasks.pop(chat_id, None)
+            if old_task and not old_task.done():
+                old_task.cancel()
             await query.edit_message_text(text)
             return
         elif action == "volume_up":
@@ -380,12 +390,26 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
 async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-    state = context.user_data.get("music_search")
-    if not state or state.get("chat_id") != query.message.chat_id:
+    try:
+        _, raw_chat_id, raw_message_id, raw_index = query.data.split(":", 3)
+        chat_id = int(raw_chat_id)
+        message_id = int(raw_message_id)
+        index = int(raw_index)
+    except (ValueError, TypeError):
+        await query.message.reply_text("این دکمه معتبر نیست؛ دوباره جست‌وجو کن.")
+        return
+
+    if query.message.chat_id != chat_id or query.message.message_id != message_id:
+        await query.answer("این دکمه متعلق به گروه یا فهرست دیگری است.", show_alert=True)
+        return
+
+    searches = context.application.bot_data.setdefault("music_searches", {})
+    state = searches.get((chat_id, message_id))
+    if not state or state.get("chat_id") != chat_id:
         await query.message.reply_text("این فهرست منقضی شده؛ دوباره جست‌وجو کن.")
         return
+
     try:
-        index = int(query.data.split(":", 1)[1])
         track = state["tracks"][index]
     except (ValueError, IndexError, KeyError):
         await query.message.reply_text("این انتخاب معتبر نیست.")
@@ -426,6 +450,12 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         panel_text,
         reply_markup=_player_keyboard(state["chat_id"]),
     )
+    searches.pop((chat_id, message_id), None)
+    player_tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+    previous_task = player_tasks.get(chat_id)
+    if previous_task and not previous_task.done():
+        previous_task.cancel()
+
     progress_task = context.application.create_task(
         _player_progress_loop(
             context.bot,
@@ -437,7 +467,7 @@ async def music_pick_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
             },
         )
     )
-    context.application.bot_data.setdefault("music_player_tasks", {})[state["chat_id"]] = progress_task
+    player_tasks[state["chat_id"]] = progress_task
 
 
 
@@ -552,7 +582,7 @@ def register_music_handlers(application: Application):
         group=1,
     )
     application.add_handler(
-        CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:\d+$")
+        CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:-?\d+:\d+:\d+$")
     )
     application.add_handler(
         CallbackQueryHandler(
