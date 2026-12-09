@@ -532,8 +532,10 @@ def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False):
             InlineKeyboardButton("⏹ توقف", callback_data=f"player:{chat_id}:stop"),
         ],
         [
-            InlineKeyboardButton("⏪ ۳۰ ثانیه", callback_data=f"player:{chat_id}:seek_back"),
-            InlineKeyboardButton("۳۰ ثانیه ⏩", callback_data=f"player:{chat_id}:seek_forward"),
+            InlineKeyboardButton("⏪ ۶۰", callback_data=f"player:{chat_id}:seek_back_60"),
+            InlineKeyboardButton("⏪ ۳۰", callback_data=f"player:{chat_id}:seek_back"),
+            InlineKeyboardButton("۳۰ ⏩", callback_data=f"player:{chat_id}:seek_forward"),
+            InlineKeyboardButton("۶۰ ⏩", callback_data=f"player:{chat_id}:seek_forward_60"),
         ],
         [
             InlineKeyboardButton("🔉 صدا −", callback_data=f"player:{chat_id}:volume_down"),
@@ -653,10 +655,12 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
             text, paused, muted = "🔕 صدا بی‌صدا شد.", False, True
         elif action == "unmute":
             text, paused, muted = "🔔 صدا دوباره وصل شد.", False, False
-        elif action == "seek_back":
-            text, paused, muted = "⏪ ۳۰ ثانیه به عقب رفت.", False, False
-        elif action == "seek_forward":
-            text, paused, muted = "⏩ ۳۰ ثانیه جلو رفت.", False, False
+        elif action in {"seek_back", "seek_back_60"}:
+            seconds = 60 if action.endswith("_60") else 30
+            text, paused, muted = f"⏪ {seconds} ثانیه به عقب رفت.", False, False
+        elif action in {"seek_forward", "seek_forward_60"}:
+            seconds = 60 if action.endswith("_60") else 30
+            text, paused, muted = f"⏩ {seconds} ثانیه جلو رفت.", False, False
         elif action == "speed_up":
             text, paused, muted = f"🐇 سرعت پخش: {result.get('speed', '—')}×", False, False
         elif action == "speed_down":
@@ -946,6 +950,6 @@ def register_music_handlers(application: Application):
     application.add_handler(
         CallbackQueryHandler(
             player_control_callback,
-            pattern=r"^player:-?\d+:(pause|resume|stop|volume_up|volume_down|mute|unmute|seek_back|seek_forward|speed_up|speed_down|speed_reset|eq_flat|eq_bass|eq_treble|eq_vocal)$",
+            pattern=r"^player:-?\d+:(pause|resume|stop|volume_up|volume_down|mute|unmute|seek_back|seek_back_60|seek_forward|seek_forward_60|speed_up|speed_down|speed_reset|eq_flat|eq_bass|eq_treble|eq_vocal)$",
         )
     )
