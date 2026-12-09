@@ -27,6 +27,10 @@ VOICE_URL = f"http://{VOICE_HOST}:{VOICE_PORT}"
 
 
 def require_voice_settings():
+    # Accept the established PULSE_SESSION name and map it to the
+    # TG_SESSION name consumed by PULSE-VOICE/app.py.
+    if not os.getenv("TG_SESSION", "").strip():
+        os.environ["TG_SESSION"] = os.getenv("PULSE_SESSION", "").strip()
     required = ("API_ID", "API_HASH", "TG_SESSION", "VOICE_API_KEY")
     missing = [name for name in required if not os.getenv(name, "").strip()]
     if missing:
@@ -59,7 +63,7 @@ def wait_for_voice_service(process, timeout=90):
 
     raise TimeoutError(
         "PULSE VOICE did not become healthy within 90 seconds. "
-        "Check API_ID, API_HASH, TG_SESSION and the Botkeep Console logs."
+        "Check API_ID, API_HASH, PULSE_SESSION (or TG_SESSION) and the Botkeep Console logs."
     )
 
 
