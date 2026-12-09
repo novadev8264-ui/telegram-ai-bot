@@ -318,12 +318,12 @@ async def _player_progress_loop(bot, chat_id: int, message_id: int, track: dict)
             mm, ss = divmod(position, 60)
             tm, ts = divmod(duration, 60)
             panel = (
-                "🎧 موزیک در حال پخش می‌باشد.\\n"
-                "نوع پخش: خودکار\\n"
-                "محل پخش: گروه\\n"
-                f"درخواست‌کننده: {track.get('requester', 'عضو گروه')}\\n"
-                f"🎵 {track['title']} — {track['artist']}\\n"
-                f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\\n"
+                "🎧 موزیک در حال پخش می‌باشد.\n"
+                "نوع پخش: خودکار\n"
+                "محل پخش: گروه\n"
+                f"درخواست‌کننده: {track.get('requester', 'عضو گروه')}\n"
+                f"🎵 {track['title']} — {track['artist']}\n"
+                f"{mm:02d}:{ss:02d} {bar} {tm:02d}:{ts:02d}\n"
                 f"💿 {track.get('album', 'تک‌آهنگ')}"
             )
             await bot.edit_message_text(
