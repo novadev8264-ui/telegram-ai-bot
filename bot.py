@@ -99,10 +99,73 @@ async def pulse_ping_command(
             "↑ زمان ارسال : نامشخص"
         )
 
+async def pulse_voice_test_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+):
+    """Test Persian TTS through the same private PULSE VOICE service used by games."""
+    message = update.effective_message
+    chat = update.effective_chat
+    if message is None or chat is None:
+        return
+
+    voice_url = os.getenv("VOICE_API_URL", "").strip().rstrip("/")
+    voice_key = os.getenv("VOICE_API_KEY", "").strip()
+    if not voice_url or not voice_key:
+        await message.reply_text(
+            "🔴 سرویس PULSE VOICE تنظیم نشده یا در دسترس نیست."
+        )
+        return
+
+    await message.reply_text(
+        "🟢 PULSE BOT پیام تست را دریافت کرد.\n"
+        "🔊 اکنون پخش صدای فارسی با PULSE ACCOUNT را آزمایش می‌کنم..."
+    )
+    test_text = (
+        "سلام! من پالس اکانت هستم. "
+        "اگر صدای من را در ویس چت گروه می‌شنوید، "
+        "ارتباط صوتی پالس برقرار است."
+    )
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(45.0, connect=8.0)
+        ) as client:
+            response = await client.post(
+                f"{voice_url}/play",
+                json={"chat_id": chat.id, "text": test_text, "voice": "female"},
+                headers={"X-Voice-Key": voice_key},
+            )
+        if response.status_code == 200:
+            await message.reply_text(
+                "🟢 درخواست پخش به PULSE ACCOUNT رسید.\n"
+                "🎧 اگر صدا را در ویس‌چت می‌شنوی، تست صوتی موفق است."
+            )
+        else:
+            logger.error(
+                "PULSE voice test failed: HTTP %s: %s",
+                response.status_code,
+                response.text[:500],
+            )
+            await message.reply_text(
+                "🔴 پخش صدای PULSE ACCOUNT ناموفق بود.\n"
+                f"کد پاسخ سرویس: {response.status_code}"
+            )
+    except httpx.RequestError:
+        logger.exception("Could not reach PULSE VOICE for /pulsetest")
+        await message.reply_text(
+            "🔴 ارتباط با سرویس PULSE VOICE برقرار نشد. لاگ سرویس را بررسی کن."
+        )
+    except Exception:
+        logger.exception("Unexpected PULSE voice test error")
+        await message.reply_text(
+            "🔴 هنگام اجرای تست صوتی خطای غیرمنتظره رخ داد."
+        )
+
+
 def register_pulse_test(application):
-    # فرمان فارسی و فرمان انگلیسی؛ دستور قبلی نیز برای سازگاری حفظ می‌شود.
+    # /ping و «پینگ» همچنان تست سرعت هستند؛ /pulsetest تست واقعی صداست.
     application.add_handler(CommandHandler("ping", pulse_ping_command))
-    application.add_handler(CommandHandler("pulsetest", pulse_ping_command))
+    application.add_handler(CommandHandler("pulsetest", pulse_voice_test_command))
     application.add_handler(
         MessageHandler(
             filters.Regex(r"^\s*پینگ\s*$"),
