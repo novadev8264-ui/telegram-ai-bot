@@ -216,7 +216,7 @@ async def play_music(
 
 class MusicControlRequest(BaseModel):
     chat_id: int
-    action: str = Field(pattern="^(pause|resume|stop|volume_up|volume_down|mute|unmute|status|seek_back|seek_forward|speed_up|speed_down|speed_reset|eq_flat|eq_bass|eq_treble|eq_vocal)$")
+    action: str = Field(pattern="^(pause|resume|stop|volume_up|volume_down|mute|unmute|status|seek_back|seek_back_60|seek_forward|seek_forward_60|speed_up|speed_down|speed_reset|eq_flat|eq_bass|eq_treble|eq_vocal)$")
 
 
 _music_volumes = {}
@@ -337,10 +337,12 @@ async def music_control(
         if state.get("paused_at") is None:
             current += max(0.0, now - state["started_at"]) * state.get("speed", 1.0)
         state["position"] = current
-        if request.action == "seek_back":
-            state["position"] = max(0.0, current - 30.0)
-        elif request.action == "seek_forward":
-            state["position"] = min(float(state["duration"]), current + 30.0)
+        if request.action in {"seek_back", "seek_back_60"}:
+            offset = 60.0 if request.action == "seek_back_60" else 30.0
+            state["position"] = max(0.0, current - offset)
+        elif request.action in {"seek_forward", "seek_forward_60"}:
+            offset = 60.0 if request.action == "seek_forward_60" else 30.0
+            state["position"] = min(float(state["duration"]), current + offset)
         elif request.action == "speed_up":
             state["speed"] = min(2.0, round(state.get("speed", 1.0) + 0.1, 2))
         elif request.action == "speed_down":
