@@ -25,18 +25,19 @@ async def pulse_ping_command(
         return
 
     started = time.perf_counter()
+    received = time.perf_counter() - started
+    send_started = time.perf_counter()
     bot_message = await message.reply_text(
         "⚪ ربات اصلی اکنون آنلاین می باشد .\n"
         "↓ زمان دریافت : در حال محاسبه\n"
         "↑ زمان ارسال : در حال محاسبه"
     )
-    received = time.perf_counter() - started
-    sent_started = time.perf_counter()
+    send_duration = time.perf_counter() - send_started
     try:
         await bot_message.edit_text(
             "⚪ ربات اصلی اکنون آنلاین می باشد .\n"
             f"↓ زمان دریافت : {received:.3f}\n"
-            f"↑ زمان ارسال : {time.perf_counter() - sent_started:.3f}"
+            f"↑ زمان ارسال : {send_duration:.3f}"
         )
     except Exception:
         logger.exception("Could not update PULSE BOT ping timings")
