@@ -18,6 +18,8 @@ from urllib.request import urlopen
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
+
 VOICE_DIR = ROOT / "PULSE-VOICE"
 VOICE_HOST = "127.0.0.1"
 VOICE_PORT = int(os.getenv("PULSE_VOICE_PORT", "8765"))
@@ -62,7 +64,6 @@ def wait_for_voice_service(process, timeout=90):
 
 
 def main():
-    load_dotenv(ROOT / ".env")
     require_voice_settings()
 
     if not VOICE_DIR.is_dir():
