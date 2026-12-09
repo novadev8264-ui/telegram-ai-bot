@@ -63,16 +63,32 @@ def _save_player_media(data):
 
 def _get_player_media(context):
     if "player_media" not in context.application.bot_data:
-        context.application.bot_data["player_media"] = _load_player_media()
+        media = _load_player_media()
+        # Migrate the previous single-media format without losing its saved file.
+        if media.get("type") == "photo" and media.get("file_id"):
+            media = {"photo_file_id": media["file_id"]}
+        elif media.get("type") == "animation" and media.get("file_id"):
+            media = {"animation_file_id": media["file_id"]}
+        context.application.bot_data["player_media"] = media
     return context.application.bot_data["player_media"]
+
+
+def _player_media_type(context):
+    media = _get_player_media(context)
+    if media.get("animation_file_id"):
+        return "animation"
+    if media.get("photo_file_id"):
+        return "photo"
+    return None
 
 
 async def _send_player_panel(bot, chat_id, panel_text, keyboard, context):
     media = _get_player_media(context)
-    if media.get("type") == "photo" and media.get("file_id"):
-        return await bot.send_photo(chat_id, media["file_id"], caption=panel_text, parse_mode="HTML", reply_markup=keyboard)
-    if media.get("type") == "animation" and media.get("file_id"):
-        return await bot.send_animation(chat_id, media["file_id"], caption=panel_text, parse_mode="HTML", reply_markup=keyboard)
+    # When both are configured, prefer the animated player artwork.
+    if media.get("animation_file_id"):
+        return await bot.send_animation(chat_id, media["animation_file_id"], caption=panel_text, parse_mode="HTML", reply_markup=keyboard)
+    if media.get("photo_file_id"):
+        return await bot.send_photo(chat_id, media["photo_file_id"], caption=panel_text, parse_mode="HTML", reply_markup=keyboard)
     return await bot.send_message(chat_id, panel_text, parse_mode="HTML", reply_markup=keyboard)
 
 
@@ -419,7 +435,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             if old_task and not old_task.done():
                 old_task.cancel()
             tasks[message.chat_id] = context.application.create_task(
-                _player_progress_loop(context.bot, message.chat_id, panel.message_id, track, _get_player_media(context).get("type"), context.application.bot_data.setdefault("music_eq_menu_open", {}))
+                _player_progress_loop(context.bot, message.chat_id, panel.message_id, track, _player_media_type(context), context.application.bot_data.setdefault("music_eq_menu_open", {}))
             )
             await message.reply_text("✅ پنل دوباره نمایش داده شد؛ پخش بدون توقف ادامه دارد.")
         except Exception:
@@ -457,8 +473,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             expected = "photo" if command == "تنظیم عکس پلیر" else "animation"
             file_id = _player_media_file_id(target, expected) if target else None
             if file_id:
-                media_store.clear()
-                media_store.update({"type": expected, "file_id": file_id})
+                media_store["animation_file_id" if expected == "animation" else "photo_file_id"] = file_id
                 try:
                     _save_player_media(media_store)
                 except OSError:
@@ -475,10 +490,16 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await message.reply_text("حالا " + ("عکس" if expected == "photo" else "گیف") + " موردنظر را همین‌جا بفرست تا برای پنل پلیر ذخیره کنم.")
             return
         expected = "photo" if command == "حذف عکس پلیر" else "animation"
-        if media_store.get("type") != expected:
+        media_key = "photo_file_id" if expected == "photo" else "animation_file_id"
+        # Support files saved by older versions as well.
+        has_media = bool(media_store.get(media_key)) or (media_store.get("type") == expected and media_store.get("file_id"))
+        if not has_media:
             await message.reply_text("این نوع رسانه برای پلیر تنظیم نشده است.")
             return
-        media_store.clear()
+        media_store.pop(media_key, None)
+        if media_store.get("type") == expected:
+            media_store.pop("type", None)
+            media_store.pop("file_id", None)
         try:
             _save_player_media(media_store)
         except OSError:
@@ -981,8 +1002,7 @@ async def telegram_media_message(update: Update, context: ContextTypes.DEFAULT_T
         file_id = _player_media_file_id(message, expected)
         if file_id:
             media_store = _get_player_media(context)
-            media_store.clear()
-            media_store.update({"type": expected, "file_id": file_id})
+            media_store["animation_file_id" if expected == "animation" else "photo_file_id"] = file_id
             try:
                 _save_player_media(media_store)
             except OSError:
