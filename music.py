@@ -57,6 +57,70 @@ async def _send_player_panel(bot, chat_id, panel_text, keyboard, context):
     if media.get("type") == "animation" and media.get("file_id"):
         return await bot.send_animation(chat_id, media["file_id"], caption=panel_text, reply_markup=keyboard)
     return await bot.send_message(chat_id, panel_text, reply_markup=keyboard)
+
+async def _music_user_allowed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Group-local music permission: admins/creator plus explicitly promoted members."""
+    chat = update.effective_chat
+    user = update.effective_user
+    if not chat or not user:
+        return False
+    if chat.type not in {"group", "supergroup"}:
+        return False
+    try:
+        member = await context.bot.get_chat_member(chat.id, user.id)
+        if member.status in {"creator", "administrator"}:
+            return True
+    except Exception:
+        logger.exception("Could not verify Telegram group administrator")
+        return False
+    promoted = context.application.bot_data.setdefault("music_promoted_users", {})
+    return user.id in promoted.get(str(chat.id), [])
+
+
+async def _music_group_owner(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    chat, user = update.effective_chat, update.effective_user
+    if not chat or not user:
+        return False
+    try:
+        member = await context.bot.get_chat_member(chat.id, user.id)
+        return member.status == "creator"
+    except Exception:
+        logger.exception("Could not verify group creator")
+        return False
+
+
+async def _music_text_control(update: Update, context: ContextTypes.DEFAULT_TYPE, action: str):
+    message = update.effective_message
+    if not message:
+        return
+    if not await _music_user_allowed(update, context):
+        await message.reply_text("⛔ اجازه استفاده از کنترل‌های موزیک را نداری.")
+        return
+    try:
+        result = await _player_control_request(message.chat_id, action)
+        if action == "pause":
+            response = "⏸️ پخش با موفقیت مکث شد !"
+        elif action == "resume":
+            response = "▶️ پخش با موفقیت ازسرگیری شد !"
+        else:
+            response = "⏹️ پخش متوقف شد."
+        await message.reply_text(response)
+        if action == "stop":
+            tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+            task = tasks.pop(message.chat_id, None)
+            if task and not task.done():
+                task.cancel()
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            await message.reply_text("▪️ رسانه درحال پخش نیست !")
+        else:
+            logger.exception("Text music control failed")
+            await message.reply_text("❌ اجرای دستور ممکن نشد؛ سرویس ویس را بررسی کن.")
+    except (httpx.HTTPError, RuntimeError):
+        logger.exception("Text music control failed")
+        await message.reply_text("❌ اجرای دستور ممکن نشد؛ سرویس ویس را بررسی کن.")
+
+
 JAMENDO_API = "https://api.jamendo.com/v3.0/tracks/"
 VOICE_TIMEOUT = httpx.Timeout(90.0, connect=12.0)
 
@@ -228,6 +292,48 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     # Player artwork is configured in the group chat, never inside the voice call.
     command = message.text.strip()
+
+    # Group-local permission management; only the group creator can grant/revoke.
+    if command in {"ترفیع موزیک", "لغو مجوز موزیک"}:
+        if not message.reply_to_message or not message.reply_to_message.from_user:
+            await message.reply_text("روی پیام کاربر موردنظر ریپلای کن و دستور را بفرست.")
+            return
+        if not await _music_group_owner(update, context):
+            await message.reply_text("⛔ فقط مالک گروه می‌تواند مجوز موزیک بدهد یا لغو کند.")
+            return
+        target_id = message.reply_to_message.from_user.id
+        store = context.application.bot_data.setdefault("music_promoted_users", {})
+        key = str(message.chat_id)
+        users = set(store.get(key, []))
+        if command == "ترفیع موزیک":
+            users.add(target_id)
+            response = "✅ مجوز موزیک برای این کاربر در همین گروه فعال شد."
+        else:
+            users.discard(target_id)
+            response = "✅ مجوز موزیک این کاربر در همین گروه لغو شد."
+        store[key] = sorted(users)
+        await message.reply_text(response)
+        return
+
+    text_controls = {
+        "مکث": "pause", "ادامه": "resume",
+        "توقف": "stop", "اتمام": "stop",
+    }
+    if command in text_controls:
+        await _music_text_control(update, context, text_controls[command])
+        return
+
+    if command == "پخش" and message.reply_to_message:
+        bindings = context.application.bot_data.setdefault("music_reply_tracks", {})
+        track = bindings.get((message.chat_id, message.reply_to_message.message_id))
+        if not track:
+            await message.reply_text("❌ این پیام، نتیجهٔ قابل‌پخشِ آهنگ نیست.")
+            return
+        if not await _music_user_allowed(update, context):
+            await message.reply_text("⛔ اجازه پخش موزیک را نداری.")
+            return
+        await _start_track_from_message(update, context, track)
+        return
     if command in {"تنظیم عکس پلیر", "تنظیم گیف پلیر", "حذف عکس پلیر", "حذف گیف پلیر"}:
         user_id = update.effective_user.id if update.effective_user else 0
         if user_id != BOT_CREATOR_ID:
@@ -289,6 +395,39 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await _search_and_show(update, context, match.group(1))
 
 
+
+async def _start_track_from_message(update: Update, context: ContextTypes.DEFAULT_TYPE, track: dict):
+    message = update.effective_message
+    chat_id = message.chat_id
+    try:
+        await message.reply_text(f"⏳ در حال شروع پخش: {track['title']} — {track['artist']}")
+        await _request_voice_play(chat_id, track)
+    except (httpx.HTTPError, RuntimeError):
+        logger.exception("Reply-to-play music playback failed")
+        await message.reply_text("❌ پخش شروع نشد؛ ویس‌چت گروه و اتصال اکانت پخش را بررسی کن.")
+        return
+    minutes, seconds = divmod(track["duration"], 60)
+    panel_text = (
+        "🎧 موزیک در حال پخش می‌باشد.\n"
+        "نوع پخش: دستی\nمحل پخش: گروه\n"
+        f"درخواست‌کننده: {update.effective_user.full_name}\n"
+        f"🎵 {track['title']} — {track['artist']}\n"
+        f"00:00 ━━━━━━━━━━━━━ {minutes:02d}:{seconds:02d}\n"
+        f"💿 {track.get('album', 'تک‌آهنگ')}"
+    )
+    tasks = context.application.bot_data.setdefault("music_player_tasks", {})
+    old_task = tasks.get(chat_id)
+    if old_task and not old_task.done():
+        old_task.cancel()
+    panel = await _send_player_panel(context.bot, chat_id, panel_text, _player_keyboard(chat_id), context)
+    context.application.bot_data.setdefault("music_player_tasks", {})[chat_id] = context.application.create_task(
+        _player_progress_loop(context.bot, chat_id, panel.message_id,
+                              {**track, "requester": update.effective_user.full_name},
+                              _get_player_media(context).get("type"))
+    )
+    await message.reply_text("▶️ پخش آهنگ در ویس‌چت شروع شد.")
+
+
 async def _search_and_show(update, context, query):
     message = update.effective_message
     status = await message.reply_text("🔎 در حال جست‌وجو در YouTube و منابع موسیقی مجاز...")
@@ -340,23 +479,23 @@ async def _search_and_show(update, context, query):
         "requester_id": update.effective_user.id if update.effective_user else 0,
     }
 
+    reply_tracks = context.application.bot_data.setdefault("music_reply_tracks", {})
     lines = ["🔎 نتیجه‌های جست‌وجو:", ""]
     if tracks:
-        lines.append("🎵 آهنگ‌های دارای منبع پخش مجاز (برای پخش در ویس‌چت انتخاب کن):")
+        lines.append("🎵 برای پخش هر آهنگ، روی پیام همان آهنگ ریپلای کن و فقط بنویس «پخش».")
+        await status.edit_text("\n".join(lines))
         for i, track in enumerate(tracks, 1):
             minutes, seconds = divmod(track["duration"], 60)
-            lines.append(f"{i}. {track['title']} — {track['artist']} ({minutes}:{seconds:02d})")
-        lines.append("")
+            result_message = await message.reply_text(
+                f"🎵 {i}. {track['title']} — {track['artist']} ({minutes}:{seconds:02d})"
+            )
+            reply_tracks[(message.chat_id, result_message.message_id)] = dict(track)
+    else:
+        await status.edit_text("🔎 نتیجهٔ قابل‌پخش پیدا نشد.")
     if videos:
-        lines.append("▶️ ویدئوهای پیدا شده در YouTube (برای باز کردن، دکمه را بزن):")
-        for i, video in enumerate(videos, 1):
-            lines.append(f"{i}. {video['title']} — {video['channel']}")
-        lines.append("")
-    lines.append("نکته: لینک YouTube برای تماشا است؛ جست‌وجو به‌تنهایی اجازهٔ پخش صدای کامل در ویس‌چت را نمی‌دهد.")
-    await status.edit_text(
-        "\n".join(lines),
-        reply_markup=_results_keyboard(tracks, videos, query, message.chat_id, status.message_id),
-    )
+        video_lines = ["▶️ ویدئوهای YouTube (برای تماشا):"]
+        video_lines.extend(f"{i}. {video['title']} — {video['channel']}" for i, video in enumerate(videos, 1))
+        await message.reply_text("\n".join(video_lines), reply_markup=_results_keyboard([], videos, query))
 
 def _player_keyboard(chat_id: int, paused: bool = False, muted: bool = False):
     return InlineKeyboardMarkup([
@@ -438,6 +577,9 @@ async def player_control_callback(update: Update, context: ContextTypes.DEFAULT_
         chat_id = int(raw_chat_id)
         if query.message.chat_id != chat_id:
             raise ValueError("chat mismatch")
+        if not await _music_user_allowed(update, context):
+            await query.answer("اجازه کنترل موزیک را نداری.", show_alert=True)
+            return
         result = await _player_control_request(chat_id, action)
         if action == "pause":
             text = "⏸ موسیقی مکث شد."
@@ -532,6 +674,9 @@ async def music_start_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         track = state["tracks"][index]
     except (IndexError, KeyError, TypeError):
         await query.answer("این آهنگ معتبر نیست.", show_alert=True)
+        return
+    if not await _music_user_allowed(update, context):
+        await query.answer("اجازه پخش موزیک را نداری.", show_alert=True)
         return
     await query.answer("درخواست پخش دریافت شد.")
     await query.edit_message_text(f"⏳ در حال شروع پخش: {track['title']} — {track['artist']}")
