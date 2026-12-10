@@ -121,39 +121,21 @@ def _player_caption(track, play_type="خودکار", position=0):
     )
 
 async def _music_user_allowed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """Only the bot creator, group owner, or explicitly promoted members may play."""
+    """Only the configured bot creator may start or control group playback."""
     chat = update.effective_chat
     user = update.effective_user
-    if not chat or not user or chat.type not in {"group", "supergroup"}:
-        return False
-    if user.id == BOT_CREATOR_ID:
-        return True
-    try:
-        member = await context.bot.get_chat_member(chat.id, user.id)
-        if member.status == "creator":
-            return True
-    except Exception:
-        logger.exception("Could not verify Telegram group owner")
-        return False
-    promoted = context.application.bot_data.get("music_promoted_users")
-    if promoted is None:
-        promoted = _load_music_permissions()
-        context.application.bot_data["music_promoted_users"] = promoted
-    return user.id in promoted.get(str(chat.id), [])
+    return bool(
+        chat
+        and chat.type in {"group", "supergroup"}
+        and user
+        and user.id == BOT_CREATOR_ID
+    )
 
 
 async def _music_group_owner(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    chat, user = update.effective_chat, update.effective_user
-    if not chat or not user:
-        return False
-    if user.id == BOT_CREATOR_ID:
-        return True
-    try:
-        member = await context.bot.get_chat_member(chat.id, user.id)
-        return member.status == "creator"
-    except Exception:
-        logger.exception("Could not verify bot creator or group owner")
-        return False
+    """Compatibility helper: music permissions are creator-only."""
+    user = update.effective_user
+    return bool(user and user.id == BOT_CREATOR_ID)
 
 
 async def _music_text_control(update: Update, context: ContextTypes.DEFAULT_TYPE, action: str):
@@ -377,35 +359,9 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     raw_text = message.text.strip()
     command = re.sub(r"^/([^\s@]+)(?:@[A-Za-z0-9_]+)?", r"\1", raw_text, count=1).strip()
 
-    # Group-local permission management; only the group creator can grant/revoke.
+    # Playback access cannot be delegated: only BOT_CREATOR_ID may play.
     if command in {"ترفیع موزیک", "عزل پلیر", "لغو مجوز موزیک"}:
-        if not message.reply_to_message or not message.reply_to_message.from_user:
-            await message.reply_text("روی پیام کاربر موردنظر ریپلای کن و دستور را بفرست.")
-            return
-        if not await _music_group_owner(update, context):
-            await message.reply_text("⛔ فقط مالک گروه می‌تواند مجوز موزیک بدهد یا لغو کند.")
-            return
-        target_id = message.reply_to_message.from_user.id
-        store = context.application.bot_data.get("music_promoted_users")
-        if store is None:
-            store = _load_music_permissions()
-            context.application.bot_data["music_promoted_users"] = store
-        key = str(message.chat_id)
-        users = set(store.get(key, []))
-        if command == "ترفیع موزیک":
-            users.add(target_id)
-            response = "✅ دسترسی پخش موزیک برای این کاربر فعال شد."
-        else:
-            users.discard(target_id)
-            response = "✅ دسترسی پخش موزیک این کاربر لغو شد."
-        store[key] = sorted(users)
-        try:
-            _save_music_permissions(store)
-        except OSError:
-            logger.exception("Could not persist group music permissions")
-            await message.reply_text("❌ تغییر مجوز ذخیره نشد؛ مسیر ذخیره‌سازی میزبان را بررسی کن.")
-            return
-        await message.reply_text(response)
+        await message.reply_text("⛔ دسترسی پخش قابل واگذاری نیست؛ فقط سازنده ربات اجازه پخش دارد.")
         return
 
     if command == "بستن پنل":
@@ -457,11 +413,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if command in {"پخش", "پخش ویدیو", "پخش فیلم"}:
         target = message.reply_to_message
         if not target:
-            # A bare "پخش" without a reply is intentionally a no-op.
-            # "پخش <name>" is handled by the search block below.
-            if command == "پخش":
-                return
-            await message.reply_text("برای استفاده از این دستور، روی پیام آهنگ یا ویدیو ریپلای کن.")
+            await message.reply_text("برای پخش فایل گروه، دستور «پخش» را با ریپلای روی پیام آهنگ یا ویدیو بفرست.")
             return
         if not await _music_user_allowed(update, context):
             await message.reply_text("⛔ اجازه پخش موزیک را نداری.")
