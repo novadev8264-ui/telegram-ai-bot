@@ -303,6 +303,9 @@ def _results_keyboard(tracks, videos, query, chat_id=None, message_id=None):
 
 async def music_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
+    # A replied-to /music command is handled by music_text_request as playback.
+    if message and message.reply_to_message:
+        return
     query = " ".join(context.args).strip()
     if not query:
         await message.reply_text("نام آهنگ یا خواننده را بعد از دستور بنویس. نمونه: /music Shadmehr")
@@ -367,6 +370,14 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     # Player artwork is configured in the group chat, never inside the voice call.
     raw_text = message.text.strip()
     command = re.sub(r"^/([^\s@]+)(?:@[A-Za-z0-9_]+)?", r"\1", raw_text, count=1).strip()
+
+    # /music on a replied-to message means play that exact Telegram upload.
+    # Search is used only when /music is sent without a reply target.
+    if command == "music" or command.startswith("music "):
+        if message.reply_to_message:
+            command = "پخش"
+        else:
+            return
 
     # Playback is available to the configured creator and current group admins.
     if command in {"ترفیع موزیک", "عزل پلیر", "لغو مجوز موزیک"}:
