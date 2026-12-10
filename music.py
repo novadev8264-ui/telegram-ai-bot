@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -121,15 +122,23 @@ def _player_caption(track, play_type="خودکار", position=0):
     )
 
 async def _music_user_allowed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """Only the configured bot creator may start or control group playback."""
+    """Allow the configured creator and Telegram group administrators to control playback."""
     chat = update.effective_chat
     user = update.effective_user
-    return bool(
-        chat
-        and chat.type in {"group", "supergroup"}
-        and user
-        and user.id == BOT_CREATOR_ID
-    )
+    if not chat or chat.type not in {"group", "supergroup"} or not user:
+        return False
+
+    if user.id == BOT_CREATOR_ID:
+        return True
+
+    # Playback controls are restricted to actual group admins. Bot admin status
+    # does not automatically grant every group member permission to start playback.
+    try:
+        member = await context.bot.get_chat_member(chat.id, user.id)
+        return member.status in {"administrator", "creator"}
+    except TelegramError:
+        logger.exception("Could not verify music administrator permission for user=%s chat=%s", user.id, chat.id)
+        return False
 
 
 async def _music_group_owner(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
@@ -359,7 +368,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     raw_text = message.text.strip()
     command = re.sub(r"^/([^\s@]+)(?:@[A-Za-z0-9_]+)?", r"\1", raw_text, count=1).strip()
 
-    # Playback access cannot be delegated: only BOT_CREATOR_ID may play.
+    # Playback is available to the configured creator and current group admins.
     if command in {"ترفیع موزیک", "عزل پلیر", "لغو مجوز موزیک"}:
         await message.reply_text("⛔ دسترسی پخش قابل واگذاری نیست؛ فقط سازنده ربات اجازه پخش دارد.")
         return
@@ -498,9 +507,26 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
                     context.application.bot_data.setdefault("music_eq_menu_open", {}),
                 )
             )
-        except (httpx.HTTPError, RuntimeError):
+        except TelegramError as exc:
+            logger.exception("Telegram could not download the replied media")
+            await status.edit_text(
+                "❌ دریافت فایل از تلگرام انجام نشد. ممکن است فایل در دسترس ربات نباشد یا محدودیت دریافت وجود داشته باشد."
+            )
+        except httpx.HTTPStatusError as exc:
+            logger.exception("Voice service rejected replied media: HTTP %s", exc.response.status_code)
+            detail = "سرویس پخش فایل را نپذیرفت."
+            if exc.response.status_code == 401:
+                detail = "کلید اتصال سرویس ویس معتبر نیست."
+            elif exc.response.status_code == 503:
+                detail = "اکانت پخش هنوز به ویس‌چت متصل نشده است."
+            elif exc.response.status_code == 413:
+                detail = "حجم فایل از حد مجاز بیشتر است."
+            await status.edit_text(f"❌ {detail} لاگ سرویس ویس را بررسی کن.")
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             logger.exception("Reply-to-media playback failed")
-            await status.edit_text("❌ پخش فایل انجام نشد؛ ویس‌چت گروه و اتصال اکانت مکمل را بررسی کن.")
+            await status.edit_text(
+                "❌ پخش فایل انجام نشد. اتصال اکانت پخش، ویس‌چت گروه و تنظیمات سرویس ویس را بررسی کن."
+            )
         return
     if command in {"تنظیم عکس پلیر", "تنظیم گیف پلیر", "حذف عکس پلیر", "حذف گیف پلیر"}:
         user_id = update.effective_user.id if update.effective_user else 0
