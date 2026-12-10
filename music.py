@@ -374,12 +374,14 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     command = re.sub(r"^/([^\s@]+)(?:@[A-Za-z0-9_]+)?", r"\1", raw_text, count=1).strip()
 
     # A reply to playable Telegram media always takes priority over search.
-    # This applies to /music, /music <text>, "پخش", and "پخش <text>".
-    # Without a replied-to media message, /music remains the search command.
+    # /play is the English alias of the Persian "پخش" command.
+    # /music remains the search command unless it replies to a media message.
     reply_target = message.reply_to_message
     reply_media_info = _telegram_media_info(reply_target) if reply_target else None
 
-    if command == "music" or command.startswith("music "):
+    if command == "play" or command.startswith("play "):
+        command = "پخش"
+    elif command == "music" or command.startswith("music "):
         if reply_target:
             command = "پخش"
         else:
