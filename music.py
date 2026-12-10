@@ -373,13 +373,20 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
     raw_text = message.text.strip()
     command = re.sub(r"^/([^\s@]+)(?:@[A-Za-z0-9_]+)?", r"\1", raw_text, count=1).strip()
 
-    # /music on a replied-to message means play that exact Telegram upload.
-    # Search is used only when /music is sent without a reply target.
+    # A reply to playable Telegram media always takes priority over search.
+    # This applies to /music, /music <text>, "پخش", and "پخش <text>".
+    # Without a replied-to media message, /music remains the search command.
+    reply_target = message.reply_to_message
+    reply_media_info = _telegram_media_info(reply_target) if reply_target else None
+
     if command == "music" or command.startswith("music "):
-        if message.reply_to_message:
+        if reply_target:
             command = "پخش"
         else:
             return
+    elif reply_media_info and command.startswith("پخش "):
+        if command not in {"پخش ویدیو", "پخش فیلم"}:
+            command = "پخش"
 
     # Playback is available to the configured creator and current group admins.
     if command in {"ترفیع موزیک", "عزل پلیر", "لغو مجوز موزیک"}:
