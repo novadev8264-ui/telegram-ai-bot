@@ -303,8 +303,10 @@ def _results_keyboard(tracks, videos, query, chat_id=None, message_id=None):
 
 async def music_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
-    # A replied-to /music command is handled by music_text_request as playback.
+    # Route a replied-to /music command through the same Telegram-media
+    # playback handler used by the Persian "پخش" command.
     if message and message.reply_to_message:
+        await music_text_request(update, context)
         return
     query = " ".join(context.args).strip()
     if not query:
