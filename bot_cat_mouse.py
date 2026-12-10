@@ -35,7 +35,7 @@ from music import register_music_handlers
 OWNER_ID = 7361198009
 
 TOKEN = os.getenv("BOT_TOKEN")
-PORT = int(os.getenv("PORT", "10000"))
+PORT = int(os.getenv("PORT") or os.getenv("SERVER_PORT") or "10000")
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -46,7 +46,7 @@ logger = logging.getLogger("PULSE")
 
 
 # =================================
-# سرور سلامت Railway
+# سرور سلامت Botkeep
 # =================================
 
 class HealthHandler(BaseHTTPRequestHandler):
