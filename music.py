@@ -1092,9 +1092,10 @@ def register_music_handlers(application: Application):
         MessageHandler(filters.PHOTO | filters.ANIMATION | filters.AUDIO | filters.VOICE | filters.VIDEO | filters.Document.ALL, telegram_media_message),
         group=0,
     )
+    # Keep music text commands isolated from every game's text handlers.
     application.add_handler(
         MessageHandler(filters.TEXT, music_text_request),
-        group=1,
+        group=100,
     )
     application.add_handler(
         CallbackQueryHandler(music_pick_callback, pattern=r"^music_pick:-?\d+:\d+:\d+$")
