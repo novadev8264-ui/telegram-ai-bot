@@ -456,7 +456,7 @@ async def music_text_request(update: Update, context: ContextTypes.DEFAULT_TYPE)
             await telegram_media_request(
                 message.chat_id, kind, filename,
                 getattr(media, "mime_type", "") or "",
-                payload, duration, audio_only=(kind == "video"),
+                payload, duration, audio_only=False,
             )
             label = "صدای ویدیو" if kind == "video" else "آهنگ"
             await status.edit_text(f"▶️ پخش {label} در ویس‌چت شروع شد.")
